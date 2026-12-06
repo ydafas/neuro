@@ -7,7 +7,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .config import PLAYER_KEYS, Combat, Keys, Perception
+from .config import PLAYER_KEYS, PLAYER_WEAPON, Combat, Keys, Perception
 
 
 def main(argv=None) -> int:
@@ -28,7 +28,7 @@ def main(argv=None) -> int:
     r.add_argument("--gpu", action="store_true", help="find mobs on the GPU (whole screen; needs torch + CUDA)")
     r.add_argument("--tracker", action="store_true", help="the brain uses the tracker's tracks (needs --gpu)")
     r.add_argument("--brain", choices=["v1", "v2"], default="v1", help="v2 = brain-v2 combat (implies --gpu)")
-    r.add_argument("--weapon", default=Combat.weapon, help="brain v2: weapon type for the reach (poleArm, spear, ...)")
+    r.add_argument("--weapon", default=PLAYER_WEAPON, help="brain v2: weapon type for the reach (poleArm, spear, ...)")
     r.add_argument("--attack-speed", type=int, default=None, help="brain v2: the weapon's attackSpeed, sets the swing "
                    "length (default: the usual one for the type in the client data; a Booster takes 2 off)")
     r.add_argument("--mob-score", type=float, default=None, help="a new mob needs a sighting this good (default "
@@ -48,7 +48,7 @@ def main(argv=None) -> int:
     v.add_argument("--gpu", action="store_true", help="find mobs on the GPU (whole screen; needs torch + CUDA)")
     v.add_argument("--tracker", action="store_true", help="the brain uses the tracker's tracks (needs --gpu)")
     v.add_argument("--brain", choices=["v1", "v2"], default="v1", help="v2 = brain-v2 combat (implies --gpu)")
-    v.add_argument("--weapon", default=Combat.weapon, help="brain v2: weapon type for the reach (poleArm, spear, ...)")
+    v.add_argument("--weapon", default=PLAYER_WEAPON, help="brain v2: weapon type for the reach (poleArm, spear, ...)")
     v.add_argument("--attack-speed", type=int, default=None, help="brain v2: the weapon's attackSpeed, sets the swing "
                    "length (default: the usual one for the type in the client data; a Booster takes 2 off)")
     v.add_argument("--mob-score", type=float, default=None, help="a new mob needs a sighting this good (default "

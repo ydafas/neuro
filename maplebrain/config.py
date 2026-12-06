@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 # keeps the reference character's keys, which the tests and recorded runs are built on.
 PLAYER_KEYS = {"attack": "ctrl", "basic_attack": "ctrl", "jump": "alt", "pickup": "z",
                "hp_potion": "insert", "mp_potion": "home"}
+PLAYER_WEAPON = "swordOS"     # attacks.json weapon type of that character: the starter one-handed sword
 
 
 @dataclass
