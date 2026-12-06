@@ -39,6 +39,12 @@ def hunt_v2(rig, rec, t0: float, until) -> str:
         f"{brain.reach.swing_s:.2f} s), sure reach {s0.lo:.0f}..{s0.hi:.0f} px in front "
         f"(maybe {m0.lo:.0f}..{m0.hi:.0f}), attack {cfg.keys.attack} / plain {cfg.keys.basic_attack}, "
         f"mob score {cfg.perception.sprite_score}")
+    c = cfg.combat
+    if cfg.keys.attack != cfg.keys.basic_attack or c.crowd_key or c.buffs:
+        say("skills: " + ", ".join(
+            ([f"attack skill {cfg.keys.attack} ({c.skill_mp} MP)"] if cfg.keys.attack != cfg.keys.basic_attack else [])
+            + ([f"crowd skill {c.crowd_key} ({c.crowd_mp} MP) at {c.crowd_min}+ mobs"] if c.crowd_key else [])
+            + [f"buff {b.get('name') or b['key']} {b['key']} every ~{b['secs']:.0f}s" for b in c.buffs]))
     driver = KeyDriver(kb.send, kb.focused, hz, cfg.humanize).start()
     status, start, frames_n = "ok", time.perf_counter(), 0
     speed = []                                   # (tick ms, perceiver parts) per tick: the speed line at the end

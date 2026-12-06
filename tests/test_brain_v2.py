@@ -519,10 +519,11 @@ class FakeMobs:
                 if m["state"] != "gone" and abs(m["x"] - x) < 683 and abs(m["y"] - y) < 330]
 
 
-def _hunt(nav, seconds, seed, start=(273, 1400), loot=False):
+def _hunt(nav, seconds, seed, start=(273, 1400), loot=False, buffs=()):
     rng = random.Random(seed)
     cfg = Config()
     cfg.perception.loot = loot
+    cfg.combat.buffs = list(buffs)
     br, drv = BrainV2(cfg, nav, Humanizer(seed=seed)), Drv()
     sim = Sim(nav, *start)
     mobs = FakeMobs(nav, br.reach, nav.spawns, rng)
@@ -572,6 +573,13 @@ def test_hunt_with_loot_walks_over_kill_spots_and_still_kills(line1, seed):
     assert st["loot_cleared"] >= 0.6 * st["loot_spots"], dict(st)   # seeds 1-6: 73-93 % (the rest: fights)
     assert st["loot_presses"] >= 2 * st["loot_done"], dict(st)
     assert st["loot_gave_up"] <= max(2, 0.25 * st["loot_spots"]), dict(st)
+
+
+def test_hunt_with_buffs_keeps_them_up_and_still_kills(line1):
+    br, _, mobs = _hunt(line1, 90.0, 1, loot=True, buffs=[{"name": "Iron Body", "key": "f1", "secs": 40, "mp": 0}])
+    st = br.stats
+    assert 2 <= st["buffs_cast"] <= 4, dict(st)       # at the start, then every ~31-36 s
+    assert st["kills"] >= 9, dict(st)
 
 
 def test_in_the_air_or_on_a_ladder_with_targets_elsewhere_doesnt_crash(line1):

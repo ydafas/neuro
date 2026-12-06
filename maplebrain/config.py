@@ -11,7 +11,10 @@ PLAYER_KEYS = {"attack": "ctrl", "basic_attack": "ctrl", "jump": "alt", "pickup"
                "hp_potion": "insert", "mp_potion": "home"}
 PLAYER_WEAPON = "swordOS"     # attacks.json weapon type of that character: the starter one-handed sword
 PLAYER = {"weapon": PLAYER_WEAPON, "attack_speed": None, "hp_potion_at": 0.50, "mp_potion_at": 0.10,
-          "hp_stop": 0.45, "loot": True, "frames": True, "start": "f7", "stop": "f8", **PLAYER_KEYS}
+          "hp_stop": 0.45, "loot": True, "frames": True, "start": "f7", "stop": "f8", **PLAYER_KEYS,
+          "skill": "", "skill_mp": 0,                         # main attack skill (Power Strike); "" = the normal attack
+          "crowd_skill": "", "crowd_mp": 0, "crowd_min": 2,   # Slash Blast: when this many mobs are in reach
+          "buffs": []}                                        # [{"name", "key", "secs", "mp"}]
 SETTINGS_FILE = Path(__file__).resolve().parents[1] / "settings.json"
 
 
@@ -263,6 +266,10 @@ class Combat:
                                     # polearm 0.90 s); a Booster takes 2 off. --attack-speed
     skill_mp: int = 12              # MP the attack skill needs (Power Strike lv 20: 12); below it, with no MP potions,
                                     # swing with keys.basic_attack
+    crowd_key: str | None = None    # a skill for several mobs at once (Slash Blast): pressed instead of the attack when
+    crowd_mp: int = 0               # at least crowd_min live mobs are in reach and MP affords crowd_mp (--crowd-skill)
+    crowd_min: int = 2
+    buffs: list = field(default_factory=list)   # [{"name", "key", "secs", "mp"}]: recast before they run out (v2/buffs.py)
 
 
 @dataclass

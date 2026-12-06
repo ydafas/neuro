@@ -10,14 +10,31 @@ from pathlib import Path
 from .config import _player as PLAYER, PLAYER_KEYS, PLAYER_WEAPON, Combat, Keys, Perception
 
 
+def parse_buffs(items) -> list:
+    """["IronBody:f1:120:6", ...] -> [{"name", "key", "secs", "mp"}] (MP optional)."""
+    out = []
+    for item in items or []:
+        parts = item.split(":")
+        if len(parts) not in (3, 4):
+            raise SystemExit(f"--buff wants NAME:KEY:SECS[:MP], got {item!r}")
+        out.append({"name": parts[0], "key": parts[1].lower(), "secs": float(parts[2]),
+                    "mp": int(parts[3]) if len(parts) == 4 else 0})
+    return out
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="maplebrain")
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="hunt live (elevated)")
     r.add_argument("out", type=Path)
     r.add_argument("--seconds", type=float, default=60)
-    r.add_argument("--attack", default=PLAYER_KEYS["attack"])
-    r.add_argument("--basic-attack", default=PLAYER_KEYS["basic_attack"], help="plain attack used while out of MP and MP potions")
+    r.add_argument("--attack", default=PLAYER["skill"] or PLAYER["attack"], help="the attack key: a skill (Power Strike) or the normal attack")
+    r.add_argument("--basic-attack", default=PLAYER["attack"], help="the normal attack, used while MP can't pay for the --attack skill")
+    r.add_argument("--skill-mp", type=int, default=PLAYER["skill_mp"] or None, help="MP the --attack skill costs (default: config Combat.skill_mp)")
+    r.add_argument("--crowd-skill", default=PLAYER["crowd_skill"] or None, help="a skill for several mobs (Slash Blast), used when --crowd-min mobs are in reach")
+    r.add_argument("--crowd-mp", type=int, default=PLAYER["crowd_mp"], help="MP the crowd skill costs")
+    r.add_argument("--crowd-min", type=int, default=PLAYER["crowd_min"], help="mobs in reach for the crowd skill")
+    r.add_argument("--buff", action="append", default=None, metavar="NAME:KEY:SECS[:MP]", help="a buff to keep up, e.g. IronBody:f1:120:6 (repeat for more; default: the saved settings)")
     r.add_argument("--jump", default=PLAYER_KEYS["jump"])
     r.add_argument("--pickup", default=PLAYER_KEYS["pickup"])
     r.add_argument("--hp-potion", default=PLAYER_KEYS["hp_potion"], help="HP potion key (a quickslot key: insert/home/pageup/delete/end/pagedown/shift/ctrl)")
@@ -41,8 +58,13 @@ def main(argv=None) -> int:
     r.add_argument("--frames-every", type=int, default=3, help="save every Nth frame (1 = all, for tracker tests)")
     v = sub.add_parser("serve", help=f"stay loaded; {Keys.start.upper()} starts hunting, {Keys.stop.upper()} stops (elevated, game focused)")
     v.add_argument("out", type=Path, nargs="?", default=Path("runs/manual"), help="one folder per hunt in here")
-    v.add_argument("--attack", default=PLAYER_KEYS["attack"])
-    v.add_argument("--basic-attack", default=PLAYER_KEYS["basic_attack"], help="plain attack used while out of MP and MP potions")
+    v.add_argument("--attack", default=PLAYER["skill"] or PLAYER["attack"], help="the attack key: a skill (Power Strike) or the normal attack")
+    v.add_argument("--basic-attack", default=PLAYER["attack"], help="the normal attack, used while MP can't pay for the --attack skill")
+    v.add_argument("--skill-mp", type=int, default=PLAYER["skill_mp"] or None, help="MP the --attack skill costs (default: config Combat.skill_mp)")
+    v.add_argument("--crowd-skill", default=PLAYER["crowd_skill"] or None, help="a skill for several mobs (Slash Blast), used when --crowd-min mobs are in reach")
+    v.add_argument("--crowd-mp", type=int, default=PLAYER["crowd_mp"], help="MP the crowd skill costs")
+    v.add_argument("--crowd-min", type=int, default=PLAYER["crowd_min"], help="mobs in reach for the crowd skill")
+    v.add_argument("--buff", action="append", default=None, metavar="NAME:KEY:SECS[:MP]", help="a buff to keep up, e.g. IronBody:f1:120:6 (repeat for more; default: the saved settings)")
     v.add_argument("--jump", default=PLAYER_KEYS["jump"])
     v.add_argument("--pickup", default=PLAYER_KEYS["pickup"])
     v.add_argument("--hp-potion", default=PLAYER_KEYS["hp_potion"], help="HP potion key (a quickslot key: insert/home/pageup/delete/end/pagedown/shift/ctrl)")
@@ -120,13 +142,19 @@ def main(argv=None) -> int:
         from .config import Config
         from .keyboard import validate
         from .runtime.runner import VK, run, serve
-        for k in (a.attack, a.basic_attack, a.jump, a.pickup, a.hp_potion, a.mp_potion):
+        buffs = parse_buffs(a.buff) if a.buff is not None else list(PLAYER["buffs"])
+        for k in (a.attack, a.basic_attack, a.jump, a.pickup, a.hp_potion, a.mp_potion,
+                  *([a.crowd_skill] if a.crowd_skill else []), *(b["key"] for b in buffs)):
             validate(k)
         cfg = Config()
         cfg.keys.attack, cfg.keys.jump, cfg.keys.pickup, cfg.safety.hp_stop = a.attack, a.jump, a.pickup, a.hp_stop
         cfg.keys.basic_attack = a.basic_attack
         cfg.keys.hp_potion, cfg.keys.mp_potion = a.hp_potion, a.mp_potion
         cfg.safety.hp_potion_at, cfg.safety.mp_potion_at = a.hp_potion_at, a.mp_potion_at
+        if a.skill_mp is not None:
+            cfg.combat.skill_mp = a.skill_mp
+        cfg.combat.crowd_key, cfg.combat.crowd_mp, cfg.combat.crowd_min = a.crowd_skill, a.crowd_mp, a.crowd_min
+        cfg.combat.buffs = buffs
         cfg.perception.map_id = a.map
         cfg.perception.loot = a.loot
         cfg.perception.loot_by_sight = a.loot and a.loot_sight

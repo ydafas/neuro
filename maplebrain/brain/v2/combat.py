@@ -109,7 +109,9 @@ class Weapon:
         self.ledger.swung(sc.now, near, in_reach)
         self.last = {"key": key, "in_reach": sorted(in_reach), "engaged": self.engaged}
         self.stats["swings"] += 1
-        if key != self.cfg.keys.attack:
+        if key == self.cfg.combat.crowd_key:
+            self.stats["crowd_swings"] += 1
+        elif key != self.cfg.keys.attack:
             self.stats["basic_swings"] += 1
 
     def _watch(self, sc):
@@ -146,7 +148,7 @@ class Weapon:
             self.engaged = None
             self.facing.doubt()
             return False
-        key = self.reflexes.attack_key(obs)
+        key = self.reflexes.attack_key(obs, crowd=len(in_reach | {self.engaged}))
         if not driver.tap(key, PRESS_S):
             return False
         self.key = key

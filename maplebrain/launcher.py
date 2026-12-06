@@ -33,6 +33,8 @@ WEAPONS = [                         # (attacks.json type, what to pick it for)
 SPEEDS = ["usual for the weapon"] + [str(i) for i in range(2, 10)]
 QUICKSLOT_KEYS = ["insert", "home", "pageup", "delete", "end", "pagedown", "shift", "ctrl"]   # perception/hud.SLOTS
 HOTKEYS = [f"f{i}" for i in range(1, 13)]
+NONE = "(none)"
+BUFF_ROWS = 4
 
 
 def _keys():
@@ -69,12 +71,21 @@ def build_command(v: dict) -> list:
     py = ROOT / ".venv" / "Scripts" / "python.exe"
     cmd = [str(py if py.exists() else sys.executable), "-m", "maplebrain", "serve", str(ROOT / "runs" / "v2"),
            "--brain", "v2", "--weapon", v["weapon"],
-           "--attack", v["attack"], "--basic-attack", v["attack"], "--jump", v["jump"], "--pickup", v["pickup"],
+           "--attack", v.get("skill") or v["attack"], "--basic-attack", v["attack"],
+           "--jump", v["jump"], "--pickup", v["pickup"],
            "--hp-potion", v["hp_potion"], "--mp-potion", v["mp_potion"],
            "--hp-potion-at", f"{v['hp_potion_at']:.2f}", "--mp-potion-at", f"{v['mp_potion_at']:.2f}",
            "--hp-stop", f"{v['hp_stop']:.2f}", "--start-key", v["start"], "--stop-key", v["stop"]]
     if v.get("attack_speed"):
         cmd += ["--attack-speed", str(v["attack_speed"])]
+    if v.get("skill"):
+        cmd += ["--skill-mp", str(int(v.get("skill_mp") or 0))]
+    if v.get("crowd_skill"):
+        cmd += ["--crowd-skill", v["crowd_skill"], "--crowd-mp", str(int(v.get("crowd_mp") or 0)),
+                "--crowd-min", str(int(v.get("crowd_min") or 2))]
+    for b in v.get("buffs") or []:
+        name = "".join(ch for ch in (b.get("name") or "buff") if ch.isalnum()) or "buff"
+        cmd += ["--buff", f"{name}:{b['key']}:{int(b['secs'])}:{int(b.get('mp') or 0)}"]
     cmd.append("--loot" if v.get("loot") else "--no-loot")
     cmd.append("--frames" if v.get("frames") else "--no-frames")
     return cmd
@@ -90,9 +101,9 @@ class Launcher(tk.Tk):
         self.vars = {}
         pad = {"padx": 6, "pady": 3}
 
-        def section(text, row):
+        def section(text, row, col=0):
             f = ttk.LabelFrame(self, text=text)
-            f.grid(row=row, column=0, sticky="ew", padx=8, pady=4)
+            f.grid(row=row, column=col, sticky="new", padx=8, pady=4)
             return f
 
         def combo(parent, r, label, key, values, width=12, value=None):
@@ -129,9 +140,59 @@ class Launcher(tk.Tk):
 
         k = section("Keys (as set in the game)", 1)
         keys = _keys()
-        combo(k, 0, "Attack", "attack", keys)
+        combo(k, 0, "Normal attack", "attack", keys)
         combo(k, 1, "Jump", "jump", keys)
         combo(k, 2, "Pick up", "pickup", keys)
+
+        def number(parent, r, c, key, lo, hi, step=1, width=5):
+            var = tk.IntVar(value=int(v.get(key) or 0))
+            ttk.Spinbox(parent, from_=lo, to=hi, increment=step, textvariable=var, width=width).grid(
+                row=r, column=c, sticky="w", **pad)
+            self.vars[key] = var
+
+        sk = section("Attack skills (optional)", 0, col=1)
+        opt_keys = [NONE] + keys
+        for c, text in enumerate(("", "Key", "MP cost")):
+            ttk.Label(sk, text=text, foreground="gray30").grid(row=0, column=c, sticky="w", **pad)
+        ttk.Label(sk, text="Main skill (Power Strike)").grid(row=1, column=0, sticky="w", **pad)
+        self.vars["skill"] = tk.StringVar(value=v["skill"] or NONE)
+        ttk.Combobox(sk, textvariable=self.vars["skill"], values=opt_keys, width=8, state="readonly").grid(
+            row=1, column=1, sticky="w", **pad)
+        number(sk, 1, 2, "skill_mp", 0, 999)
+        ttk.Label(sk, text="Crowd skill (Slash Blast)").grid(row=2, column=0, sticky="w", **pad)
+        self.vars["crowd_skill"] = tk.StringVar(value=v["crowd_skill"] or NONE)
+        ttk.Combobox(sk, textvariable=self.vars["crowd_skill"], values=opt_keys, width=8, state="readonly").grid(
+            row=2, column=1, sticky="w", **pad)
+        number(sk, 2, 2, "crowd_mp", 0, 999)
+        ttk.Label(sk, text="Use the crowd skill at this many mobs in reach").grid(row=3, column=0, columnspan=2,
+                                                                                  sticky="w", **pad)
+        number(sk, 3, 2, "crowd_min", 2, 10)
+        ttk.Label(sk, text="The main skill falls back to the normal attack while MP can't pay for it (and the MP "
+                           "potion is drunk if you have one).", foreground="gray30", wraplength=360).grid(
+            row=4, column=0, columnspan=3, sticky="w", **pad)
+
+        bf = section("Buffs (recast before they run out)", 1, col=1)
+        for c, text in enumerate(("Name", "Key", "Lasts (s)", "MP")):
+            ttk.Label(bf, text=text, foreground="gray30").grid(row=0, column=c, sticky="w", **pad)
+        saved = list(v.get("buffs") or [])
+        self.buff_rows = []
+        for r in range(BUFF_ROWS):
+            b = saved[r] if r < len(saved) else {}
+            name = tk.StringVar(value=b.get("name", ""))
+            key = tk.StringVar(value=b.get("key") or NONE)
+            secs = tk.IntVar(value=int(b.get("secs", 0) or 0))
+            mp = tk.IntVar(value=int(b.get("mp", 0) or 0))
+            ttk.Entry(bf, textvariable=name, width=14).grid(row=r + 1, column=0, sticky="w", **pad)
+            ttk.Combobox(bf, textvariable=key, values=opt_keys, width=8, state="readonly").grid(
+                row=r + 1, column=1, sticky="w", **pad)
+            ttk.Spinbox(bf, from_=0, to=3600, increment=10, textvariable=secs, width=6).grid(
+                row=r + 1, column=2, sticky="w", **pad)
+            ttk.Spinbox(bf, from_=0, to=999, increment=1, textvariable=mp, width=5).grid(
+                row=r + 1, column=3, sticky="w", **pad)
+            self.buff_rows.append((name, key, secs, mp))
+        ttk.Label(bf, text="'Lasts' = the duration in the skill's tooltip at your skill level (update it when you "
+                           "level the skill). Leave Key on (none) for unused rows.", foreground="gray30",
+                  wraplength=360).grid(row=BUFF_ROWS + 1, column=0, columnspan=4, sticky="w", **pad)
 
         p = section("Potions (keys must be on the quickslot bar)", 2)
         combo(p, 0, "HP potion key", "hp_potion", QUICKSLOT_KEYS)
@@ -140,7 +201,7 @@ class Launcher(tk.Tk):
         percent(p, 3, "Drink MP below", "mp_potion_at")
         percent(p, 4, "Stop if no HP potions and HP below", "hp_stop")
 
-        o = section("Options", 3)
+        o = section("Options", 2, col=1)
         for r, (key, text) in enumerate((("loot", "Pick up drops after kills"),
                                          ("frames", "Save every 3rd frame of each hunt (for checking runs)"))):
             var = tk.BooleanVar(value=bool(v[key]))
@@ -150,15 +211,15 @@ class Launcher(tk.Tk):
         combo(o, 3, "Stop hunt key", "stop", HOTKEYS, width=6)
 
         b = ttk.Frame(self)
-        b.grid(row=4, column=0, sticky="ew", padx=8, pady=8)
+        b.grid(row=4, column=0, columnspan=2, sticky="ew", padx=8, pady=8)
         ttk.Button(b, text="Save", command=self.save).pack(side="left", padx=4)
         self.start_btn = ttk.Button(b, text="Start bot", command=self.start)
         self.start_btn.pack(side="left", padx=4)
         self.stop_btn = ttk.Button(b, text="Stop bot", command=self.stop, state="disabled")
         self.stop_btn.pack(side="left", padx=4)
         self.status = tk.StringVar(value="Not running")
-        ttk.Label(self, textvariable=self.status, foreground="gray20", wraplength=400).grid(
-            row=5, column=0, sticky="w", padx=12, pady=(0, 8))
+        ttk.Label(self, textvariable=self.status, foreground="gray20", wraplength=760).grid(
+            row=5, column=0, columnspan=2, sticky="w", padx=12, pady=(0, 8))
         self.protocol("WM_DELETE_WINDOW", self.on_close)
         self.after(1000, self._poll)
 
@@ -184,12 +245,36 @@ class Launcher(tk.Tk):
             except (tk.TclError, ValueError):               # a half-typed number: keep the saved one
                 v[key] = load_player()[key]
         v["weapon"], v["attack_speed"], v["basic_attack"] = self._weapon(), self._speed(), v["attack"]
+        for key in ("skill", "crowd_skill"):
+            v[key] = "" if v[key] == NONE else v[key]
+        for key in ("skill_mp", "crowd_mp", "crowd_min"):
+            try:
+                v[key] = max(0, int(self.vars[key].get()))
+            except (tk.TclError, ValueError):
+                v[key] = int(load_player()[key] or 0)
+        buffs = []
+        for name, key, secs, mp in self.buff_rows:
+            try:
+                b = {"name": name.get().strip(), "key": key.get(), "secs": max(0, int(secs.get())),
+                     "mp": max(0, int(mp.get()))}
+            except (tk.TclError, ValueError):
+                continue
+            if b["key"] != NONE and b["secs"] > 0:
+                buffs.append(b)
+        v["buffs"] = buffs
         return v
 
     def save(self) -> dict | None:
         v = self.values()
         if v["start"] == v["stop"]:
             messagebox.showerror("maplebrain", "The start and stop keys must be different.")
+            return None
+        used = [v["attack"], v["jump"], v["pickup"], v.get("skill"), v.get("crowd_skill"),
+                *(b["key"] for b in v["buffs"])]
+        used = [k for k in used if k]
+        dup = sorted({k for k in used if used.count(k) > 1})
+        if dup:
+            messagebox.showerror("maplebrain", f"These keys are used twice: {', '.join(dup)}.")
             return None
         if v["hp_potion"] == v["mp_potion"]:
             if not messagebox.askyesno("maplebrain", "HP and MP potions use the same key. Save anyway?"):
@@ -230,7 +315,7 @@ class Launcher(tk.Tk):
             return
         v = self.values()
         for key in {"left", "right", "up", "down", v["attack"], v["jump"], v["pickup"], v["hp_potion"],
-                    v["mp_potion"]}:
+                    v["mp_potion"], v.get("skill"), v.get("crowd_skill"), *(b["key"] for b in v["buffs"])}:
             if key in SCAN or key in EXTENDED:
                 _send(key, up=True)
 

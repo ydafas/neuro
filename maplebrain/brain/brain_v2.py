@@ -12,10 +12,12 @@ driver = runtime/keys.KeyDriver or a fake):
     footwork   (v2/combat.py)     fighting here: a rule table (turn / brace / wait / fight / approach / stand)
     trips      (v2/trips.py)      target elsewhere: Travel (M1); nothing to fight: roam (until M3)
     loot       (v2/loot.py)       (--loot) walk over where our kills died, pressing pickup; on our platform only
+    buffs      (v2/buffs.py)      recast Combat.buffs before they run out, between swings, on the ground
 
 The attack logic end to end (reach -> scene -> targeting -> here -> weapon/footwork -> ledger): v2/combat.py's doc.
 
 The decision each tick, in order (step):
+    a buff due, on the ground, our swing over, not mid-jump                     -> BUFF: its key, stand for the cast
     a beat / break going on, or one starting now (never mid-fight, never in the air) -> BREAK: no keys
     target on our platform, or the one we're engaged on and still in keep reach  -> LOCAL: weapon + footwork
     our swing still going (its mob died / moved off)                            -> LOCAL: stand, weapon only
@@ -26,7 +28,7 @@ The decision each tick, in order (step):
                                                                                    the trip is walking
     nothing to fight                                                            -> ROAM / IDLE
 
-Modes (ticks log): LOCAL (fighting here) / LOOT / TRAVEL (going to the target) / ROAM / IDLE / BREAK.
+Modes (ticks log): LOCAL (fighting here) / LOOT / BUFF / TRAVEL (going to the target) / ROAM / IDLE / BREAK.
 How to change behaviour: a score term, a rule in a table, a state, or a parameter with its data source - never a
 special case in here.
 """
@@ -34,6 +36,7 @@ import collections
 
 from .reach import Reach
 from .v2.breaks import Breaks
+from .v2.buffs import Buffs
 from .v2.combat import Footwork, Weapon
 from .v2.ledger import Ledger
 from .v2.loot import Loot
@@ -58,6 +61,7 @@ class BrainV2:
         self.trips = Trips(nav, hz, {"jump": cfg.keys.jump}, cfg.keys.jump, self.targeting, self.stats, self.say)
         self.breaks = Breaks(nav, hz, self.stats, self.say)
         self.loot = Loot(cfg, hz, self.stats, self.say)
+        self.buffs = Buffs(cfg, hz, self.stats, self.say)
         self.mode = "IDLE"
         self.scene = None
 
@@ -101,6 +105,13 @@ class BrainV2:
             self.loot.died(now, m, s)
         self.face.from_keys(getattr(driver, "want", None) or set(), now)
         sc = self.scene = Scene.build(now, obs, s, self.face.dir, self.reach, self.face.turning(now))
+        walking = self.trips.running and self.trips.walking(s)
+        if self.buffs.step(now, obs, s, driver, self.weapon, travelling=self.trips.running and not walking):
+            if self.trips.running:
+                self.trips.end(driver)                   # a walk interrupted for the cast: replanned next tick
+                driver.hold(set())
+            self.mode = "BUFF"
+            return None
         if self.breaks.resting(sc, self.weapon.busy(now), obs.hp_now):
             self.trips.end(driver)
             self.loot.end()
