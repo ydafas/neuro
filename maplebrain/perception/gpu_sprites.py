@@ -18,6 +18,10 @@ import numpy as np
 from .sprites import Pose, load_mob
 
 LIVE = ("stand", "move", "fly")
+NEAR_SKIP = ("revive",)               # never needed while hunting, and huge: the Blue Snail's 24 revive frames are
+                                      # 99x114 px, and every pose of the map is padded to the largest - with them the
+                                      # near bank of The Field West of Amherst (5 mobs) was 136 poses at 99x114 and the
+                                      # map took minutes to warm up on the user's GPU; without, 112 at 65x64
 NEAR_BATCH = (2, 4, 8, 16)            # find_near batch sizes (more spots: chunks of 16)
 NEAR_PADS = (24, 32)                 # the tracker's two window sizes
 REFINE_BATCH = (4, 8, 16, 32, 64)    # find's refine step, candidates per frame (max_cands 64)
@@ -33,12 +37,13 @@ class Hit:
     score: float
 
 
-def _live_frames(mob_dir: Path, anims=LIVE):
-    """[(bgr, mask, Pose)] of the mob's `anims` frames (default stand/move/fly), both facings."""
+def _live_frames(mob_dir: Path, anims=LIVE, skip=()):
+    """[(bgr, mask, Pose)] of the mob's `anims` frames (default stand/move/fly; None = every anim but `skip`), both
+    facings."""
     info = json.loads((mob_dir / "mob.json").read_text(encoding="utf-8"))
     out = []
     books = info.get("frames") or {}
-    for anim in (books if anims is None else anims):
+    for anim in ([a for a in books if a not in skip] if anims is None else anims):
         for i, f in enumerate(books.get(anim) or []):
             im = cv2.imread(str(mob_dir / f["file"]), cv2.IMREAD_UNCHANGED)
             if im is None or im.ndim != 3 or im.shape[2] != 4 or min(im.shape[:2]) < 4:
@@ -103,10 +108,10 @@ class GpuSpriteDetector:
         self.H, self.W, self.K = H, W, K
         # full size, for the refine step (all candidates at once, on the GPU)
         self.Tf, self.Mf, self.nf, self.tnf, self.Hf, self.Wf = self._bank([(t, m) for _, t, m, _ in self.items])
-        # every pose (hit / die / attack too), full size, for searching around tracked mobs (`find_near`)
+        # every pose (hit / die / attack too; not NEAR_SKIP), full size, for searching around tracked mobs (`find_near`)
         self.near_items, self.near_by_mob = [], {}
         for d in mob_dirs:
-            info, frames = _live_frames(Path(d), anims=None)
+            info, frames = _live_frames(Path(d), anims=None, skip=NEAR_SKIP)
             mid = int(info["id"])
             for t, m, p in frames:
                 self.near_by_mob.setdefault(mid, []).append(len(self.near_items))

@@ -118,8 +118,11 @@ def _load_map(rig: "Rig", map_id: int, say) -> bool:
             say(f"map {map_id} isn't in assets/mcw (wrong id? new map after a game patch: re-export the client "
                 "and run `assets build`, see assets/README.md)")
             return False
+        t_load = time.perf_counter()
         sprites = SpriteDetector.for_map(map_id, ASSETS / "mcw", min_score=cfg.perception.sprite_score)
         if cfg.perception.gpu:
+            say(f"loading map {map_id} {_map_name(map_id)}: {len(sprites.mobs)} mob type(s); preparing the GPU "
+                "(the first time on a map this can take a while)...")
             from ..perception.gpu_sprites import GpuBand, GpuSpriteDetector
             g = GpuSpriteDetector.for_map(map_id, ASSETS / "mcw", min_score=cfg.perception.sprite_score)
             import numpy as np
@@ -139,6 +142,7 @@ def _load_map(rig: "Rig", map_id: int, say) -> bool:
                 Cover.for_map(map_id, ASSETS / "mcw"))
         locator = MinimapLocator.for_map(map_id, ASSETS / "mcw", cfg.nav, navmap)
         rig.maps[map_id] = (sprites, locator)
+        say(f"map {map_id} loaded in {time.perf_counter() - t_load:.1f}s")
         say(f"map {map_id} {_map_name(map_id)}: sprites for "
             + (", ".join(f"{m.name} ({m.mob_id})" for m in sprites.mobs) or "nothing (no mobs here)")
             + f"; {len(navmap.platforms)} platforms, {len(navmap.ropes)} ropes, {len(navmap.links)} links")
