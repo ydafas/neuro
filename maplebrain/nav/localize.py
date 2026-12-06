@@ -145,11 +145,24 @@ class MinimapLocator:
             return None
         r = cv2.matchTemplate(region, self.canvas, cv2.TM_CCOEFF_NORMED)
         _, score, _, (lx, ly) = cv2.minMaxLoc(r)
-        if score < self.cfg.canvas_score:
+        if score < self.cfg.canvas_score and not (score >= self.cfg.canvas_score_window
+                                                  and self._where_window_puts_it(win, lx + x0, ly + y0)):
             return None
         # sub-pixel: the frame is scaled 3440 -> 1366 (x1.875), so from run to run the whole picture sits a fraction
         # of a px differently (recorded Perion runs: peak ~6.0 or ~6.7) - and 1 minimap px is 16 map px
         return (x0 + lx + _peak(r[ly, lx - 1:lx + 2]), y0 + ly + _peak(r[ly - 1:ly + 2, lx]))
+
+    def _where_window_puts_it(self, win, x: int, y: int, tol: int = 2) -> bool:
+        """Does a canvas match at screen (x, y) sit where the measured window puts the canvas: centred across, at the
+        top or centred down? The window is see-through, so over pale scenery the picture match alone stays weak
+        while the window (its bright frame) is measured as well as ever."""
+        if win is None:
+            return False
+        h, w = self.canvas.shape[:2]
+        if w > win.w + tol or h > win.h + tol:
+            return False
+        cx = win.x + (win.w - w) / 2
+        return abs(x - cx) <= tol and min(abs(y - win.y), abs(y - (win.y + (win.h - h) / 2))) <= tol
 
     def _view_gray(self, frame, x: int) -> np.ndarray:
         """The window's picture in gray, as wide as the canvas, from screen column `x`."""

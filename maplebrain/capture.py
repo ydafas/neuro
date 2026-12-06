@@ -44,6 +44,20 @@ def game_columns(raw: np.ndarray) -> tuple[int, int]:
     return int(lit[0]), int(lit[0]) + want
 
 
+_camera = None
+
+
+def _dxcam():
+    """The one dxcam camera of this process. dxcam allows one per output: creating it again on a recalibration (every
+    F7 in serve) failed with 'DXCamera instance already exists' and the hunt fell back to mss. It's stopped, not
+    dropped, between calibrations and started again with the new region."""
+    global _camera
+    if _camera is None:
+        import dxcam
+        _camera = dxcam.create(output_color="BGR")
+    return _camera
+
+
 def normalize(raw: np.ndarray) -> np.ndarray:
     return cv2.resize(raw, (W, H), interpolation=cv2.INTER_AREA)
 
@@ -67,10 +81,9 @@ class Screen:
         self.close()
         self.cam = None
         try:
-            import dxcam
             region = (self.box["left"] + self.cols[0], self.box["top"],
                       self.box["left"] + self.cols[1], self.box["top"] + self.box["height"])
-            self.cam = dxcam.create(output_color="BGR")
+            self.cam = _dxcam()
             self.cam.start(region=region, target_fps=60, video_mode=True)
             time.sleep(0.3)
             f = self.cam.get_latest_frame()

@@ -281,6 +281,9 @@ class Nav:
     marker_dy: float = 7.25         # 7053 recorded Perion frames with each run's sub-pixel canvas origin: y on the
                                     # floors (median 2.4 px off), x on the ropes (median 1.8 px off)
     canvas_score: float = 0.4       # minimap canvas template match (Perion 0.53-0.75; Rain-Forest 0.49: small, busy)
+    canvas_score_window: float = 0.2  # ... when the match sits exactly where the measured minimap window puts the canvas
+                                      # (the window is see-through: Snail Hunting Ground I scored 0.29-0.30 over a pale
+                                      # sky for 54 s, 0.41 over dark foliage; the window itself measured right every time)
     seek_spawns: bool = True        # nothing in sight: walk toward where the map spawns most mobs (2026-11-02, the
                                     # user: 'gravitate towards the most dense spawning area'; before, every idle walk
                                     # went left - patrol_dir's default - into the Rain-Forest's empty left end)
