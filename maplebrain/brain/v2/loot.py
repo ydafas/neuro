@@ -17,6 +17,12 @@ turning to sweep, was most of the bot's back-and-forth: 'turns, walks a step, wa
 Drops not on the ground yet (the death animation, ~1 s) are WAITED for when the alternative is leaving: the bot
 left the platform for the next target 0.5 s before its kill's drops appeared (same run, 26.3 s).
 
+ON THE WAY (the user's own play, runs/play/20261206_145401_1, An Empty House: 90 of 145 pickup presses were made
+while walking - to the next mob, along the platform - at 34 presses/min; the bot's separate loot walks took 31 % of
+its run): whenever the brain walks for any reason (a trip, roaming, stepping up to a mob) over the row of a spot
+whose drops are down, pickup is pressed; walking right across the row clears the spot - no separate loot walk.
+Drops are waited for only when there's nothing to fight on our platform.
+
 Rules:
   - only spots on the platform we stand on (no trips for loot); the row is cut at the platform's ends (EDGE px in):
     a kill by a wall put the sweep's far end inside it and the bot walked into the wall for up to 5 s
@@ -28,12 +34,13 @@ Rules:
   - a fight that interrupts the tail (the row already crossed) counts the sweep as done;
   - a finished sweep clears every other spot inside the stretch it covered.
 Modes (ticks log): LOOT, timings.v2.loot = wait / approach / sweep / tail. Stats: loot_spots, loot_done (sweeps),
-loot_cleared (spots covered), loot_gave_up, loot_presses, loot_waits, loot_stuck.
+loot_cleared (spots covered), loot_gave_up, loot_presses, loot_waits, loot_stuck, loot_passed / loot_walk_presses
+(on the way).
 """
 from dataclasses import dataclass
 
-SPREAD = 65                     # px each side of the death spot a kill's drops can lie (a row of 2-5 items, ~25 px
-                                # apart, alternating sides; Zones.loot_spread 55 + margin)
+SPREAD = 55                     # px each side of the death spot a kill's drops can lie (a row of 2-5 items, ~25 px
+                                # apart, alternating sides; Zones.loot_spread)
 SLIDE = 18                      # px we slide on after the walk key comes up at walking speed (live: 16-48 px)
 ON_SPOT = 20                    # px: standing this close to the spot, the sweep goes the way we want to go next
 NEAR_DEATH = 250                # px: a death this close on our platform is ours even if the ledger didn't credit it
@@ -51,12 +58,13 @@ SETTLE = (0.1, 0.16)            # s after stopping before the tail
 TAP_S = 0.07
 
 
-@dataclass
+@dataclass(eq=False)
 class Spot:
     x: float                    # map x where the mob died
     platform: int | None
     ready: float                # its drops are on the ground from then on
     until: float                # forgotten then
+    entered: int | None = None  # on the way: the side (+1 right / -1 left) we walked into its row from
 
 
 class Loot:
@@ -97,9 +105,31 @@ class Loot:
     def active(self) -> bool:
         return self.cur is not None
 
-    def wants(self, now, s, limit: float, prefer: int = 0) -> bool:
+    def on_the_way(self, now, s, driver, walk: int) -> None:
+        """The brain is walking (`walk` = +1 right / -1 left) for its own reasons: press pickup over a ready spot's
+        row; crossing the whole row (from one side to past the spot's middle by SPREAD - 15) clears it."""
+        if not self.on or not walk or s is None or s.state != "ground" or self.cur is not None:
+            return
+        for p in [p for p in self.spots if p.platform == s.platform and p.ready <= now]:
+            d = s.x - p.x
+            if abs(d) > SPREAD:
+                if getattr(p, "entered", None) is not None and (d > 0) == (p.entered > 0):
+                    p.entered = None                      # left the row the way we came in
+                continue
+            if getattr(p, "entered", None) is None:
+                p.entered = -walk                         # the side we came in from
+            if driver.tap(self.cfg.keys.pickup, TAP_S):
+                self.stats["loot_presses"] += 1
+                self.stats["loot_walk_presses"] += 1
+            if walk * d >= SPREAD - 15 and p.entered == -walk:
+                self.spots.remove(p)                      # walked right across it
+                self.stats["loot_cleared"] += 1
+                self.stats["loot_passed"] += 1
+
+    def wants(self, now, s, limit: float, prefer: int = 0, mobs_here: bool = False) -> bool:
         """Should LOOT drive this tick? `limit` = how far (px) a spot may be; `prefer` = the way we'd go next (+1 right,
-        -1 left: toward the target, else the way we face), used when we stand right on the spot."""
+        -1 left: toward the target, else the way we face), used when we stand right on the spot; `mobs_here` = a live
+        mob on our platform (then drops still falling aren't waited for: fight, pick them up on the way)."""
         if not self.on:
             return False
         self.spots = [p for p in self.spots if p.until > now]
@@ -113,7 +143,7 @@ class Loot:
         here = [p for p in self.spots if p.platform == s.platform and abs(p.x - s.x) <= limit + SPREAD]
         ready = [p for p in here if p.ready <= now]
         if not ready:
-            if any(p.ready - now <= WAIT_S for p in here):
+            if not mobs_here and any(p.ready - now <= WAIT_S for p in here):
                 self.phase = "wait"                      # its drops appear in a moment: don't walk off
                 self.stats["loot_waits"] += 1
                 return True

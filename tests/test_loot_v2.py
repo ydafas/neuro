@@ -2,7 +2,7 @@
 burst more. Only on our platform, only with --loot, never before the drop is on the ground."""
 from types import SimpleNamespace
 
-from maplebrain.brain.v2.loot import Loot
+from maplebrain.brain.v2.loot import SPREAD, Loot
 from maplebrain.config import Config
 from maplebrain.humanize import Humanizer
 
@@ -68,7 +68,7 @@ def test_sweeps_the_whole_row_from_its_near_end_to_its_far_end():
         now += 0.05
     assert not lt.active() and lt.stats["loot_done"] == 1
     swept = [x for x, ph, _ in xs if ph == "sweep"]
-    assert min(swept) <= 400 - 65 + 20 and max(swept) >= 400 + 65 - 25     # end to end (the game slides on ~18 px)
+    assert min(swept) <= 400 - SPREAD + 20 and max(swept) >= 400 + SPREAD - 25   # end to end (we slide ~18 px)
     assert d.taps.count("z") >= 8
 
 
@@ -103,7 +103,7 @@ def test_standing_on_the_spot_it_sweeps_toward_where_it_goes_next():
         lt.died(0.0, _kill(205), _me(200))
         assert lt.wants(2.0, _me(200), 120, prefer=prefer)
         x, dirs = _run(lt, d, 200.0, 2.0)
-        assert dirs == [prefer] and abs(x - (205 + prefer * 65)) <= 25
+        assert dirs == [prefer] and abs(x - (205 + prefer * SPREAD)) <= 25
 
 
 def test_uncredited_death_counts_only_right_next_to_us():
@@ -152,7 +152,7 @@ def test_the_row_stops_at_the_platform_end_and_a_stuck_walk_ends():
     d = FakeDriver()
     lt.died(0.0, _kill(-1150), _me(-1100))
     assert lt.wants(2.0, _me(-1100), 300)
-    assert lt.dir == -1 and lt.b == -1209 + 45                     # not -1215 (inside the wall)
+    assert lt.dir == -1 and lt.b == -1209 + 45                     # not -1205 (inside the wall)
     x, now, t_end = -1100.0, 2.0, None
     for _ in range(200):
         if not lt.active():
@@ -174,3 +174,31 @@ def test_a_walk_blocked_from_the_start_gives_up_quickly():
         lt.step(now, _me(300), d)                                  # a mob or a wall: never moves
         now += 0.05
     assert not lt.active() and now < 2.7 and lt.stats["loot_stuck"] == 1
+
+
+def test_walking_over_drops_for_another_reason_picks_them_up_and_clears_the_spot():
+    """The user loots on the move (runs/play/20261206_145401_1: 90 of 145 pickup presses while walking)."""
+    lt, d = _loot(), FakeDriver()
+    lt.died(0.0, _kill(400), _me(300))
+    x = 300.0
+    while x < 520:
+        lt.on_the_way(2.0, _me(x), d, walk=1)
+        x += 6.0
+    assert d.taps.count("z") >= 10 and not lt.spots and lt.stats["loot_passed"] == 1
+
+
+def test_stepping_into_the_row_and_back_out_doesnt_clear_it():
+    lt, d = _loot(), FakeDriver()
+    lt.died(0.0, _kill(400), _me(300))
+    for x in (350, 360, 370):
+        lt.on_the_way(2.0, _me(x), d, walk=1)
+    for x in (360, 340, 330):
+        lt.on_the_way(2.0, _me(x), d, walk=-1)
+    assert len(lt.spots) == 1
+
+
+def test_no_waiting_for_drops_while_a_mob_is_on_our_platform():
+    lt = _loot()
+    lt.died(10.0, _kill(400), _me(300))
+    assert not lt.wants(10.1, _me(300), 300, mobs_here=True)
+    assert lt.wants(10.1, _me(300), 300, mobs_here=False) and lt.phase == "wait"

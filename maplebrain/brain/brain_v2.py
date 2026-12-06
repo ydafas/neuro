@@ -11,7 +11,8 @@ driver = runtime/keys.KeyDriver or a fake):
     weapon     (v2/combat.py)     WHEN TO HIT: one press per swing, the next decided after the swing on fresh evidence
     footwork   (v2/combat.py)     fighting here: a rule table (turn / brace / wait / fight / approach / stand)
     trips      (v2/trips.py)      target elsewhere: Travel (M1); nothing to fight: roam (until M3)
-    loot       (v2/loot.py)       (--loot) sweep the row of drops where our kills died, pressing pickup; our platform
+    loot       (v2/loot.py)       (--loot) pickup pressed whenever we walk over our drops; a sweep of the row when
+                                  nothing else takes us there; our platform only
     buffs      (v2/buffs.py)      recast Combat.buffs before they run out, between swings, on the ground
 
 The attack logic end to end (reach -> scene -> targeting -> here -> weapon/footwork -> ledger): v2/combat.py's doc.
@@ -139,7 +140,7 @@ class BrainV2:
             driver.hold(set())
             self.weapon.step(sc, obs, driver, target=x.id if x is not None else None)
         elif self.loot.wants(now, s, self._loot_limit(x), prefer=((x.dx > 0) - (x.dx < 0)) if x is not None
-                             else self.face.dir):
+                             else self.face.dir, mobs_here=any(m.here for m in sc.mobs)):
             self.trips.end(driver)                       # our kills' drops on this platform: walk over them first
             self.mode = "LOOT"                           # (a mob within mob_over_loot is fought first, above)
             self.loot.step(now, s, driver)
@@ -161,7 +162,14 @@ class BrainV2:
                 self.mode = mode
             self.weapon.step(sc, obs, driver, allowed=self.trips.travel is None or self.trips.walking(s))
             self.trips.settle(now, st)
+        if self.mode != "LOOT":
+            self._loot_on_the_way(now, s, driver)
         return None
+
+    def _loot_on_the_way(self, now, s, driver):
+        """Whatever we walk for, press pickup over our drops (the user loots while walking: v2/loot.py)."""
+        want = getattr(driver, "want", None) or set()
+        self.loot.on_the_way(now, s, driver, ("right" in want) - ("left" in want))
 
     def _loot_limit(self, x) -> float:
         """How far (px) we walk for our drops: anywhere in idle reach with nothing to fight; drops nearer than the
