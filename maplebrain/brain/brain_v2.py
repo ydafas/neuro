@@ -1,4 +1,4 @@
-"""brain-v2 (M2: combat; no loot / patrol plan yet). This file only WIRES the parts; no rules live here.
+"""brain-v2 (M2: combat + loot after our kills; no patrol plan yet). This file only WIRES the parts; no rules live here.
 
 Every tick `step(now, obs, s, driver)` (obs = the Perceiver's Obs with tracks in obs.mobs, s = our SelfState,
 driver = runtime/keys.KeyDriver or a fake):
@@ -11,6 +11,7 @@ driver = runtime/keys.KeyDriver or a fake):
     weapon     (v2/combat.py)     WHEN TO HIT: one press per swing, the next decided after the swing on fresh evidence
     footwork   (v2/combat.py)     fighting here: a rule table (turn / brace / wait / fight / approach / stand)
     trips      (v2/trips.py)      target elsewhere: Travel (M1); nothing to fight: roam (until M3)
+    loot       (v2/loot.py)       (--loot) walk over where our kills died, pressing pickup; on our platform only
 
 The attack logic end to end (reach -> scene -> targeting -> here -> weapon/footwork -> ledger): v2/combat.py's doc.
 
@@ -18,11 +19,14 @@ The decision each tick, in order (step):
     a beat / break going on, or one starting now (never mid-fight, never in the air) -> BREAK: no keys
     target on our platform, or the one we're engaged on and still in keep reach  -> LOCAL: weapon + footwork
     our swing still going (its mob died / moved off)                            -> LOCAL: stand, weapon only
+    (--loot; no mob within Zones.mob_over_loot) drops of our kills on our        -> LOOT: walk over them, pickup
+             platform, nearer than the target (_loot_limit)
+    (--loot) the target on our platform, farther out                            -> LOCAL
     target elsewhere                                                            -> TRAVEL; press the attack only while
                                                                                    the trip is walking
     nothing to fight                                                            -> ROAM / IDLE
 
-Modes (ticks log): LOCAL (fighting here) / TRAVEL (going to the target) / ROAM / IDLE / BREAK.
+Modes (ticks log): LOCAL (fighting here) / LOOT / TRAVEL (going to the target) / ROAM / IDLE / BREAK.
 How to change behaviour: a score term, a rule in a table, a state, or a parameter with its data source - never a
 special case in here.
 """
@@ -32,6 +36,7 @@ from .reach import Reach
 from .v2.breaks import Breaks
 from .v2.combat import Footwork, Weapon
 from .v2.ledger import Ledger
+from .v2.loot import Loot
 from .v2.reflexes import Reflexes
 from .v2.scene import Facing, Scene
 from .v2.targeting import Targeting
@@ -52,6 +57,7 @@ class BrainV2:
         self.footwork = Footwork(nav, hz, self.face, self.stats)
         self.trips = Trips(nav, hz, {"jump": cfg.keys.jump}, cfg.keys.jump, self.targeting, self.stats, self.say)
         self.breaks = Breaks(nav, hz, self.stats, self.say)
+        self.loot = Loot(cfg, hz, self.stats, self.say)
         self.mode = "IDLE"
         self.scene = None
 
@@ -76,6 +82,7 @@ class BrainV2:
         """After a pause (focus lost): no trip, no target, not engaged; pick afresh."""
         self.weapon.stop()
         self.trips.end(driver)
+        self.loot.end()
         self.targeting.target = None
 
     def step(self, now, obs, s, driver) -> str | None:
@@ -90,10 +97,13 @@ class BrainV2:
             driver.hold(set())
             return None
         self.ledger.update(now, obs)
+        for m in self.ledger.new_kills:
+            self.loot.died(now, m, s)
         self.face.from_keys(getattr(driver, "want", None) or set(), now)
         sc = self.scene = Scene.build(now, obs, s, self.face.dir, self.reach, self.face.turning(now))
         if self.breaks.resting(sc, self.weapon.busy(now), obs.hp_now):
             self.trips.end(driver)
+            self.loot.end()
             driver.hold(set())
             self.mode = "BREAK"
             return None
@@ -103,8 +113,10 @@ class BrainV2:
             tg.pick(sc)
         x = tg.current(sc)
         fighting = x is not None and self.weapon.engaged == x.id and sc.in_reach(x, keep=True)
-        if x is not None and (x.here or fighting):       # fight it from here (engaged: wherever it stands)
+        close = x is not None and (fighting or (x.here and abs(x.dx) <= self.cfg.zones.mob_over_loot))
+        if close or (x is not None and x.here and not self.loot.on):    # fight it from here (engaged: wherever)
             self.trips.end(driver)
+            self.loot.end()
             self.mode = "LOCAL"
             self.weapon.step(sc, obs, driver, target=x.id)
             self.footwork.step(sc, x, tg.standoff, driver, swinging=self.weapon.swinging(now))
@@ -113,6 +125,16 @@ class BrainV2:
             self.mode = "LOCAL"
             driver.hold(set())
             self.weapon.step(sc, obs, driver, target=x.id if x is not None else None)
+        elif self.loot.wants(now, s, self._loot_limit(x)):
+            self.trips.end(driver)                       # our kills' drops on this platform: walk over them first
+            self.mode = "LOOT"                           # (a mob within mob_over_loot is fought first, above)
+            self.loot.step(now, s, driver)
+            self.weapon.step(sc, obs, driver, allowed=False)
+        elif x is not None and x.here:                   # the target is on our platform, farther out: go fight it
+            self.trips.end(driver)
+            self.mode = "LOCAL"
+            self.weapon.step(sc, obs, driver, target=x.id)
+            self.footwork.step(sc, x, tg.standoff, driver, swinging=self.weapon.swinging(now))
         elif x is not None:                              # go to it, swinging at whatever is in reach on the way
             st = self.trips.go(now, s, driver, ("target", x.id), x.platform, tg.goal_x(x, s))
             if st is not None:
@@ -127,12 +149,22 @@ class BrainV2:
             self.trips.settle(now, st)
         return None
 
+    def _loot_limit(self, x) -> float:
+        """How far (px) we walk for our drops: anywhere in idle reach with nothing to fight; drops nearer than the
+        target on our platform (at least loot_max); half the idle reach before a trip to another platform."""
+        z = self.cfg.zones
+        if x is None:
+            return z.loot_idle_max
+        if x.here:
+            return max(z.loot_max, abs(x.dx))
+        return z.loot_idle_max / 2
+
     def snapshot(self) -> dict:
         """Per tick, for ticks.jsonl."""
         tr, tg = self.trips.travel, self.targeting
         return {"mode": self.mode, "target": tg.target, "swing": self.weapon.last,
                 "cost": None if tg.cost is None else round(tg.cost, 2), "standoff": round(tg.standoff),
                 "facing": self.face.dir, "weapon": self.weapon.state, "footwork": self.footwork.state,
-                "rest": self.breaks.kind,
+                "rest": self.breaks.kind, "loot": self.loot.phase,
                 "travel": None if tr is None else {"dst": tr.dst, "move": tr.move.kind if tr.move else None,
                                                    "phase": tr.move.phase if tr.move else None}}

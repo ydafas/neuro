@@ -519,9 +519,10 @@ class FakeMobs:
                 if m["state"] != "gone" and abs(m["x"] - x) < 683 and abs(m["y"] - y) < 330]
 
 
-def _hunt(nav, seconds, seed, start=(273, 1400)):
+def _hunt(nav, seconds, seed, start=(273, 1400), loot=False):
     rng = random.Random(seed)
     cfg = Config()
+    cfg.perception.loot = loot
     br, drv = BrainV2(cfg, nav, Humanizer(seed=seed)), Drv()
     sim = Sim(nav, *start)
     mobs = FakeMobs(nav, br.reach, nav.spawns, rng)
@@ -561,6 +562,16 @@ def test_hunt_in_the_sim_kills_and_moves_between_platforms(line1, seed):
     assert st["trips"] >= 2, dict(st)                 # (the user: 7 of 71 kills had one swing at nothing)
     pendulums = sum(1 for i in range(len(flips) - 2) if flips[i + 2] - flips[i] <= 2.5)
     assert pendulums <= 90 / 60 * 3 * 2, (pendulums, len(flips))   # the user: ~8.5 per 3 min
+
+
+@pytest.mark.parametrize("seed", [1, 2])
+def test_hunt_with_loot_walks_over_kill_spots_and_still_kills(line1, seed):
+    br, _, mobs = _hunt(line1, 90.0, seed, loot=True)
+    st = br.stats
+    assert st["kills"] >= 9, dict(st)                 # looting costs some time; fighting still comes first
+    assert st["loot_cleared"] >= 0.6 * st["loot_spots"], dict(st)   # seeds 1-6: 73-93 % (the rest: fights)
+    assert st["loot_presses"] >= 2 * st["loot_done"], dict(st)
+    assert st["loot_gave_up"] <= max(2, 0.25 * st["loot_spots"]), dict(st)
 
 
 def test_in_the_air_or_on_a_ladder_with_targets_elsewhere_doesnt_crash(line1):

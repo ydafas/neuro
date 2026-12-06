@@ -129,7 +129,7 @@ The combat code started from measurements of the game and of a person playing, n
 ## 🚀 Quick start
 
 **This fork (BigTDizzle, `tom` branch):** `powershell -ExecutionPolicy Bypass -File tools\windows\setup.ps1` once,
-then `tools\windows\start.ps1` (reopens as Administrator, runs `serve runs\v2 --brain v2 --frames`). Keys and weapon:
+then `tools\windows\start.ps1` (reopens as Administrator, runs `serve runs\v2 --brain v2 --frames --loot`). Keys and weapon:
 `PLAYER_KEYS` / `PLAYER_WEAPON` in `maplebrain/config.py`; name tag: `assets/self_tag_gray.npy`.
 
 

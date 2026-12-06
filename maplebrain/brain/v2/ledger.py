@@ -19,6 +19,7 @@ class Ledger:
         self.strikes = collections.deque()                # (t, ids in our weapon's reach at that swing)
         self.swing_t = -9.0
         self.kill_t = []
+        self.new_kills = []                               # tracks (dicts) of OUR kills this update (loot reads them)
 
     def swung(self, now, near: list, in_reach: frozenset):
         self.reach.swing(now, near)
@@ -38,6 +39,7 @@ class Ledger:
         return now - self.contested.get(tid, -9) < secs
 
     def update(self, now, obs):
+        self.new_kills = []
         for m in obs.mobs:
             h = self.hist.setdefault(m["id"], collections.deque())
             prev = h[-1][1] if h else None
@@ -52,6 +54,7 @@ class Ledger:
                 if self.our_kill(now, m["id"]):
                     self.stats["kills"] += 1
                     self.kill_t.append(now)
+                    self.new_kills.append(m)
                     self.say(f"kill #{self.stats['kills']} (last hit): {m.get('mob')} id {m['id']}")
                 else:
                     self.stats["deaths_not_ours"] += 1
