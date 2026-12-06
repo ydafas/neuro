@@ -569,9 +569,10 @@ def test_hunt_in_the_sim_kills_and_moves_between_platforms(line1, seed):
 def test_hunt_with_loot_walks_over_kill_spots_and_still_kills(line1, seed):
     br, _, mobs = _hunt(line1, 90.0, seed, loot=True)
     st = br.stats
-    assert st["kills"] >= 9, dict(st)                 # looting costs some time; fighting still comes first
-    assert st["loot_cleared"] >= 0.6 * st["loot_spots"], dict(st)   # seeds 1-6: 73-93 % (the rest: fights)
-    assert st["loot_presses"] >= 2 * st["loot_done"], dict(st)
+    assert st["kills"] >= 7, dict(st)                 # sweeping each row costs time; fighting still comes first
+    assert st["loot_cleared"] >= 0.5 * st["loot_spots"], dict(st)
+    assert st["loot_cleared"] + len(br.loot.spots) >= 0.85 * st["loot_spots"], dict(st)   # the rest still queued
+    assert st["loot_presses"] >= 4 * st["loot_done"], dict(st)       # pressing all along the row
     assert st["loot_gave_up"] <= max(2, 0.25 * st["loot_spots"]), dict(st)
 
 

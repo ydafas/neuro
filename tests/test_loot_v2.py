@@ -52,23 +52,49 @@ def _walk_until_done(lt, d, x, now, speed=125.0, dt=0.05, limit=200):
     raise AssertionError("loot never finished")
 
 
-def test_walks_over_the_kill_spot_pressing_pickup_then_bursts():
+def test_sweeps_the_whole_row_from_its_near_end_to_its_far_end():
     lt, d = _loot(), FakeDriver()
     lt.died(10.0, _kill(400), _me(300))
-    assert not lt.wants(10.1, _me(300), 120)                  # the death animation: no drop yet
-    assert lt.wants(11.5, _me(300), 120) and lt.dir == 1
-    x, _ = _walk_until_done(lt, d, 300.0, 11.5)
-    assert 400 + 10 <= x <= 400 + 40                          # stopped a little past the spot
-    assert d.taps.count("z") >= 4                             # pressed while crossing, then the burst
-    assert d.held == set() and lt.stats["loot_done"] == 1 and not lt.spots
+    assert lt.wants(10.1, _me(300), 120) and lt.phase == "wait"     # drops not there yet: wait, don't walk off
+    assert lt.wants(11.5, _me(300), 120) and lt.phase == "approach"
+    xs = []
+    x, now = 300.0, 11.5
+    for _ in range(300):
+        if not lt.active():
+            break
+        lt.step(now, _me(x), d)
+        xs.append((x, lt.phase, len(d.taps)))
+        x += 125.0 * 0.05 * (("right" in d.held) - ("left" in d.held))
+        now += 0.05
+    assert not lt.active() and lt.stats["loot_done"] == 1
+    swept = [x for x, ph, _ in xs if ph == "sweep"]
+    assert min(swept) <= 400 - 65 + 20 and max(swept) >= 400 + 65 - 25     # end to end (the game slides on ~18 px)
+    assert d.taps.count("z") >= 8
 
 
-def test_standing_on_the_spot_just_presses():
+def test_from_inside_the_row_it_backs_up_to_the_near_end_first():
     lt, d = _loot(), FakeDriver()
     lt.died(0.0, _kill(205), _me(200))
-    assert lt.wants(2.0, _me(200), 120) and lt.dir == 0
-    x, _ = _walk_until_done(lt, d, 200.0, 2.0)
-    assert x == 200.0 and "right" not in d.held and d.taps.count("z") >= 2
+    assert lt.wants(2.0, _me(200), 120)
+    assert lt.dir == 1 and lt.a == 205 - 65 and lt.phase == "approach"   # back to 140, then across to 270
+    x, now = 200.0, 2.0
+    lowest = x
+    for _ in range(300):
+        if not lt.active():
+            break
+        lt.step(now, _me(x), d)
+        x += 125.0 * 0.05 * (("right" in d.held) - ("left" in d.held))
+        lowest = min(lowest, x)
+        now += 0.05
+    assert lowest <= 140 + 20 and x >= 270 - 20 and lt.stats["loot_done"] == 1
+
+
+def test_uncredited_death_counts_only_right_next_to_us():
+    lt = _loot()
+    lt.died(0.0, _kill(400), _me(300), ours=False)
+    lt.died(0.0, _kill(900), _me(300), ours=False)                  # 600 px off: someone else's (invisible drops)
+    lt.died(0.0, _kill(350, platform=9), _me(300), ours=False)
+    assert [p.x for p in lt.spots] == [400]
 
 
 def test_off_when_looting_is_off_and_never_on_another_platform():
@@ -87,7 +113,7 @@ def test_far_spots_wait_for_an_idle_moment_and_old_ones_are_forgotten():
     assert not lt.wants(2.0, _me(300), lt.cfg.zones.loot_max)          # 300 px: not while a mob waits elsewhere
     assert lt.wants(2.0, _me(300), lt.cfg.zones.loot_idle_max)         # nothing to fight: go
     lt.end()
-    assert not lt.wants(lt.cfg.timing.loot_memory_s + 1, _me(300), 600)  # forgotten
+    assert not lt.wants(61.0, _me(300), 600)                            # forgotten
 
 
 def test_gives_up_when_stuck():
