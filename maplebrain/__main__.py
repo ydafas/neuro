@@ -7,7 +7,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .config import Combat, Keys, Perception
+from .config import PLAYER_KEYS, Combat, Keys, Perception
 
 
 def main(argv=None) -> int:
@@ -16,10 +16,10 @@ def main(argv=None) -> int:
     r = sub.add_parser("run", help="hunt live (elevated)")
     r.add_argument("out", type=Path)
     r.add_argument("--seconds", type=float, default=60)
-    r.add_argument("--attack", default=Keys.attack)
-    r.add_argument("--basic-attack", default=Keys.basic_attack, help="plain attack used while out of MP and MP potions")
-    r.add_argument("--jump", default=Keys.jump)
-    r.add_argument("--pickup", default=Keys.pickup)
+    r.add_argument("--attack", default=PLAYER_KEYS["attack"])
+    r.add_argument("--basic-attack", default=PLAYER_KEYS["basic_attack"], help="plain attack used while out of MP and MP potions")
+    r.add_argument("--jump", default=PLAYER_KEYS["jump"])
+    r.add_argument("--pickup", default=PLAYER_KEYS["pickup"])
     r.add_argument("--hp-stop", type=float, default=0.45)
     r.add_argument("--map", type=int, default=None, help="Classic World map id (42 = Snail Hunting Ground III); "
                    "default: recognised from the minimap at the start")
@@ -37,10 +37,10 @@ def main(argv=None) -> int:
     r.add_argument("--frames-every", type=int, default=3, help="save every Nth frame (1 = all, for tracker tests)")
     v = sub.add_parser("serve", help=f"stay loaded; {Keys.start.upper()} starts hunting, {Keys.stop.upper()} stops (elevated, game focused)")
     v.add_argument("out", type=Path, nargs="?", default=Path("runs/manual"), help="one folder per hunt in here")
-    v.add_argument("--attack", default=Keys.attack)
-    v.add_argument("--basic-attack", default=Keys.basic_attack, help="plain attack used while out of MP and MP potions")
-    v.add_argument("--jump", default=Keys.jump)
-    v.add_argument("--pickup", default=Keys.pickup)
+    v.add_argument("--attack", default=PLAYER_KEYS["attack"])
+    v.add_argument("--basic-attack", default=PLAYER_KEYS["basic_attack"], help="plain attack used while out of MP and MP potions")
+    v.add_argument("--jump", default=PLAYER_KEYS["jump"])
+    v.add_argument("--pickup", default=PLAYER_KEYS["pickup"])
     v.add_argument("--hp-stop", type=float, default=0.45)
     v.add_argument("--map", type=int, default=None, help="fix the map; default: recognised from the minimap on every start")
     v.add_argument("--loot", action="store_true", help="pick up drops (off: a pet does it)")
@@ -64,7 +64,7 @@ def main(argv=None) -> int:
     g.add_argument("--to", type=float, nargs="+", default=None, metavar=("PLATFORM", "X"),
                    help="one trip to this platform id (and x on it), then stop")
     g.add_argument("--seconds", type=float, default=180)
-    g.add_argument("--jump", default=Keys.jump)
+    g.add_argument("--jump", default=PLAYER_KEYS["jump"])
     g.add_argument("--hp-stop", type=float, default=0.45)
     g.add_argument("--map", type=int, default=None)
     g.add_argument("--seed", type=int, default=None)
@@ -117,6 +117,7 @@ def main(argv=None) -> int:
         cfg = Config()
         cfg.keys.attack, cfg.keys.jump, cfg.keys.pickup, cfg.safety.hp_stop = a.attack, a.jump, a.pickup, a.hp_stop
         cfg.keys.basic_attack = a.basic_attack
+        cfg.keys.hp_potion, cfg.keys.mp_potion = PLAYER_KEYS["hp_potion"], PLAYER_KEYS["mp_potion"]
         cfg.perception.map_id = a.map
         cfg.perception.loot = a.loot
         cfg.perception.loot_by_sight = a.loot and a.loot_sight

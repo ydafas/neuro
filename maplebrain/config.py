@@ -2,6 +2,12 @@
 from dataclasses import dataclass, field
 
 
+# The keys of the character this copy plays (BigTDizzle: the game's default layout). The CLI uses these; `Keys()`
+# keeps the reference character's keys, which the tests and recorded runs are built on.
+PLAYER_KEYS = {"attack": "ctrl", "basic_attack": "ctrl", "jump": "alt", "pickup": "z",
+               "hp_potion": "insert", "mp_potion": "home"}
+
+
 @dataclass
 class Keys:
     attack: str = "q"         # the main attack (Power Strike: costs MP)
