@@ -1,12 +1,39 @@
 """Every tunable in one place. All pixel values are in the normalized 1366x768 game frame."""
+import json
 from dataclasses import dataclass, field
+from pathlib import Path
 
 
-# The keys of the character this copy plays (BigTDizzle: the game's default layout). The CLI uses these; `Keys()`
-# keeps the reference character's keys, which the tests and recorded runs are built on.
+# The character this copy plays (BigTDizzle: the game's default layout). The CLI uses these as its defaults;
+# `Keys()` keeps the reference character's keys, which the tests and recorded runs are built on. The settings window
+# (`python -m maplebrain.launcher`) saves the user's choices to settings.json at the repo root, read here.
 PLAYER_KEYS = {"attack": "ctrl", "basic_attack": "ctrl", "jump": "alt", "pickup": "z",
                "hp_potion": "insert", "mp_potion": "home"}
 PLAYER_WEAPON = "swordOS"     # attacks.json weapon type of that character: the starter one-handed sword
+PLAYER = {"weapon": PLAYER_WEAPON, "attack_speed": None, "hp_potion_at": 0.50, "mp_potion_at": 0.10,
+          "hp_stop": 0.45, "loot": True, "frames": True, "start": "f7", "stop": "f8", **PLAYER_KEYS}
+SETTINGS_FILE = Path(__file__).resolve().parents[1] / "settings.json"
+
+
+def load_player(path: Path = SETTINGS_FILE) -> dict:
+    """PLAYER with settings.json on top (unknown keys ignored; a broken file is reported and ignored)."""
+    out = dict(PLAYER)
+    if path.is_file():
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            out.update({k: v for k, v in saved.items() if k in PLAYER})
+        except (OSError, ValueError) as e:
+            print(f"settings.json ignored: {e}")
+    return out
+
+
+def save_player(values: dict, path: Path = SETTINGS_FILE) -> None:
+    path.write_text(json.dumps({k: values[k] for k in PLAYER if k in values}, indent=1), encoding="utf-8")
+
+
+_player = load_player()
+PLAYER_KEYS = {k: _player[k] for k in PLAYER_KEYS}
+PLAYER_WEAPON = _player["weapon"]
 
 
 @dataclass

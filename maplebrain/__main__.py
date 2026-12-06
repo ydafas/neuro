@@ -7,7 +7,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .config import PLAYER_KEYS, PLAYER_WEAPON, Combat, Keys, Perception
+from .config import _player as PLAYER, PLAYER_KEYS, PLAYER_WEAPON, Combat, Keys, Perception
 
 
 def main(argv=None) -> int:
@@ -20,16 +20,20 @@ def main(argv=None) -> int:
     r.add_argument("--basic-attack", default=PLAYER_KEYS["basic_attack"], help="plain attack used while out of MP and MP potions")
     r.add_argument("--jump", default=PLAYER_KEYS["jump"])
     r.add_argument("--pickup", default=PLAYER_KEYS["pickup"])
-    r.add_argument("--hp-stop", type=float, default=0.45)
+    r.add_argument("--hp-potion", default=PLAYER_KEYS["hp_potion"], help="HP potion key (a quickslot key: insert/home/pageup/delete/end/pagedown/shift/ctrl)")
+    r.add_argument("--mp-potion", default=PLAYER_KEYS["mp_potion"], help="MP potion key (a quickslot key)")
+    r.add_argument("--hp-potion-at", type=float, default=PLAYER["hp_potion_at"], help="drink below this HP share")
+    r.add_argument("--mp-potion-at", type=float, default=PLAYER["mp_potion_at"], help="drink below this MP share")
+    r.add_argument("--hp-stop", type=float, default=PLAYER["hp_stop"])
     r.add_argument("--map", type=int, default=None, help="Classic World map id (42 = Snail Hunting Ground III); "
                    "default: recognised from the minimap at the start")
-    r.add_argument("--loot", action="store_true", help="pick up drops (off: a pet does it)")
+    r.add_argument("--loot", action=argparse.BooleanOptionalAction, default=PLAYER["loot"], help="pick up our kills' drops (--no-loot: a pet does it)")
     r.add_argument("--loot-sight", action="store_true", help="experimental: loot what's seen on the ground")
     r.add_argument("--gpu", action="store_true", help="find mobs on the GPU (whole screen; needs torch + CUDA)")
     r.add_argument("--tracker", action="store_true", help="the brain uses the tracker's tracks (needs --gpu)")
     r.add_argument("--brain", choices=["v1", "v2"], default="v1", help="v2 = brain-v2 combat (implies --gpu)")
     r.add_argument("--weapon", default=PLAYER_WEAPON, help="brain v2: weapon type for the reach (poleArm, spear, ...)")
-    r.add_argument("--attack-speed", type=int, default=None, help="brain v2: the weapon's attackSpeed, sets the swing "
+    r.add_argument("--attack-speed", type=int, default=PLAYER["attack_speed"], help="brain v2: the weapon's attackSpeed, sets the swing "
                    "length (default: the usual one for the type in the client data; a Booster takes 2 off)")
     r.add_argument("--mob-score", type=float, default=None, help="a new mob needs a sighting this good (default "
                    f"{Perception.sprite_score}); mobs already tracked are followed at any score")
@@ -41,21 +45,25 @@ def main(argv=None) -> int:
     v.add_argument("--basic-attack", default=PLAYER_KEYS["basic_attack"], help="plain attack used while out of MP and MP potions")
     v.add_argument("--jump", default=PLAYER_KEYS["jump"])
     v.add_argument("--pickup", default=PLAYER_KEYS["pickup"])
-    v.add_argument("--hp-stop", type=float, default=0.45)
+    v.add_argument("--hp-potion", default=PLAYER_KEYS["hp_potion"], help="HP potion key (a quickslot key: insert/home/pageup/delete/end/pagedown/shift/ctrl)")
+    v.add_argument("--mp-potion", default=PLAYER_KEYS["mp_potion"], help="MP potion key (a quickslot key)")
+    v.add_argument("--hp-potion-at", type=float, default=PLAYER["hp_potion_at"], help="drink below this HP share")
+    v.add_argument("--mp-potion-at", type=float, default=PLAYER["mp_potion_at"], help="drink below this MP share")
+    v.add_argument("--hp-stop", type=float, default=PLAYER["hp_stop"])
     v.add_argument("--map", type=int, default=None, help="fix the map; default: recognised from the minimap on every start")
-    v.add_argument("--loot", action="store_true", help="pick up drops (off: a pet does it)")
+    v.add_argument("--loot", action=argparse.BooleanOptionalAction, default=PLAYER["loot"], help="pick up our kills' drops (--no-loot: a pet does it)")
     v.add_argument("--loot-sight", action="store_true", help="experimental: loot what's seen on the ground")
     v.add_argument("--gpu", action="store_true", help="find mobs on the GPU (whole screen; needs torch + CUDA)")
     v.add_argument("--tracker", action="store_true", help="the brain uses the tracker's tracks (needs --gpu)")
     v.add_argument("--brain", choices=["v1", "v2"], default="v1", help="v2 = brain-v2 combat (implies --gpu)")
     v.add_argument("--weapon", default=PLAYER_WEAPON, help="brain v2: weapon type for the reach (poleArm, spear, ...)")
-    v.add_argument("--attack-speed", type=int, default=None, help="brain v2: the weapon's attackSpeed, sets the swing "
+    v.add_argument("--attack-speed", type=int, default=PLAYER["attack_speed"], help="brain v2: the weapon's attackSpeed, sets the swing "
                    "length (default: the usual one for the type in the client data; a Booster takes 2 off)")
     v.add_argument("--mob-score", type=float, default=None, help="a new mob needs a sighting this good (default "
                    f"{Perception.sprite_score}); mobs already tracked are followed at any score")
-    v.add_argument("--start-key", default=Keys.start)
-    v.add_argument("--stop-key", default=Keys.stop)
-    v.add_argument("--frames", action="store_true", help="also save every 3rd frame (~50 MB per 10 min)")
+    v.add_argument("--start-key", default=PLAYER["start"])
+    v.add_argument("--stop-key", default=PLAYER["stop"])
+    v.add_argument("--frames", action=argparse.BooleanOptionalAction, default=PLAYER["frames"], help="also save every 3rd frame (~50 MB per 10 min)")
     v.add_argument("--frames-every", type=int, default=None, help="save every Nth frame (implies --frames; 1 = all)")
     v.add_argument("--observe", action="store_true", help="record only: you play, the bot presses no keys")
     g = sub.add_parser("goto", help="brain-v2 movement test: travel to a platform, or a tour of random goals "
@@ -65,7 +73,7 @@ def main(argv=None) -> int:
                    help="one trip to this platform id (and x on it), then stop")
     g.add_argument("--seconds", type=float, default=180)
     g.add_argument("--jump", default=PLAYER_KEYS["jump"])
-    g.add_argument("--hp-stop", type=float, default=0.45)
+    g.add_argument("--hp-stop", type=float, default=PLAYER["hp_stop"])
     g.add_argument("--map", type=int, default=None)
     g.add_argument("--seed", type=int, default=None)
     g.add_argument("--no-focus", action="store_true")
@@ -112,12 +120,13 @@ def main(argv=None) -> int:
         from .config import Config
         from .keyboard import validate
         from .runtime.runner import VK, run, serve
-        for k in (a.attack, a.basic_attack, a.jump, a.pickup):
+        for k in (a.attack, a.basic_attack, a.jump, a.pickup, a.hp_potion, a.mp_potion):
             validate(k)
         cfg = Config()
         cfg.keys.attack, cfg.keys.jump, cfg.keys.pickup, cfg.safety.hp_stop = a.attack, a.jump, a.pickup, a.hp_stop
         cfg.keys.basic_attack = a.basic_attack
-        cfg.keys.hp_potion, cfg.keys.mp_potion = PLAYER_KEYS["hp_potion"], PLAYER_KEYS["mp_potion"]
+        cfg.keys.hp_potion, cfg.keys.mp_potion = a.hp_potion, a.mp_potion
+        cfg.safety.hp_potion_at, cfg.safety.mp_potion_at = a.hp_potion_at, a.mp_potion_at
         cfg.perception.map_id = a.map
         cfg.perception.loot = a.loot
         cfg.perception.loot_by_sight = a.loot and a.loot_sight
