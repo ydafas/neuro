@@ -60,7 +60,7 @@ class BrainV2:
         self.footwork = Footwork(nav, hz, self.face, self.stats)
         self.trips = Trips(nav, hz, {"jump": cfg.keys.jump}, cfg.keys.jump, self.targeting, self.stats, self.say)
         self.breaks = Breaks(nav, hz, self.stats, self.say)
-        self.loot = Loot(cfg, hz, self.stats, self.say)
+        self.loot = Loot(cfg, hz, self.stats, self.say, nav)
         self.buffs = Buffs(cfg, hz, self.stats, self.say)
         self.mode = "IDLE"
         self.scene = None

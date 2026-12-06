@@ -133,17 +133,6 @@ def test_far_spots_wait_for_an_idle_moment_and_old_ones_are_forgotten():
     assert not lt.wants(61.0, _me(300), 600)                            # forgotten
 
 
-def test_gives_up_when_stuck():
-    lt, d = _loot(), FakeDriver()
-    lt.died(0.0, _kill(400), _me(300))
-    assert lt.wants(2.0, _me(300), 120)
-    t = 2.0
-    while lt.active() and t < 20:
-        lt.step(t, _me(300), d)                                 # never moves (a wall, knocked back)
-        t += 0.1
-    assert not lt.active() and lt.stats["loot_gave_up"] == 1 and t < 2.0 + lt.cfg.timing.loot_timeout_s + 0.5
-
-
 def test_one_walk_clears_two_kills_close_together():
     lt, d = _loot(), FakeDriver()
     lt.died(0.0, _kill(400), _me(300))
@@ -151,3 +140,37 @@ def test_one_walk_clears_two_kills_close_together():
     assert lt.wants(2.0, _me(300), 120)
     _walk_until_done(lt, d, 300.0, 2.0)
     assert not lt.spots
+
+
+def test_the_row_stops_at_the_platform_end_and_a_stuck_walk_ends():
+    """runs/v2/20261206_144649_1: kills by An Empty House's left wall put the sweep's far end inside the wall; the bot
+    walked into it for up to 5 s. The row is cut at the platform's end, and a walk that stops moving ends."""
+    import collections
+    from types import SimpleNamespace as NS
+    nav = NS(platforms={3: NS(left=-1209.0, right=-400.0, open_left=False, open_right=True)})
+    lt = Loot(_cfg(), Humanizer(seed=1), collections.Counter(), lambda m: None, nav=nav)
+    d = FakeDriver()
+    lt.died(0.0, _kill(-1150), _me(-1100))
+    assert lt.wants(2.0, _me(-1100), 300)
+    assert lt.dir == -1 and lt.b == -1209 + 45                     # not -1215 (inside the wall)
+    x, now, t_end = -1100.0, 2.0, None
+    for _ in range(200):
+        if not lt.active():
+            t_end = now
+            break
+        lt.step(now, _me(x), d)
+        x = max(x + 125.0 * 0.05 * (("right" in d.held) - ("left" in d.held)), -1172.0)   # the wall
+        now += 0.05
+    assert t_end is not None and t_end - 2.0 < 2.0 and lt.stats["loot_done"] == 1
+
+
+def test_a_walk_blocked_from_the_start_gives_up_quickly():
+    import collections
+    lt, d = _loot(), FakeDriver()
+    lt.died(0.0, _kill(600), _me(300))
+    assert lt.wants(2.0, _me(300), 400) and lt.phase == "approach"
+    now = 2.0
+    while lt.active() and now < 4.0:
+        lt.step(now, _me(300), d)                                  # a mob or a wall: never moves
+        now += 0.05
+    assert not lt.active() and now < 2.7 and lt.stats["loot_stuck"] == 1

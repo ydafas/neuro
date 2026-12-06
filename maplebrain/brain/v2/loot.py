@@ -18,13 +18,17 @@ Drops not on the ground yet (the death animation, ~1 s) are WAITED for when the 
 left the platform for the next target 0.5 s before its kill's drops appeared (same run, 26.3 s).
 
 Rules:
-  - only spots on the platform we stand on (no trips for loot);
+  - only spots on the platform we stand on (no trips for loot); the row is cut at the platform's ends (EDGE px in):
+    a kill by a wall put the sweep's far end inside it and the bot walked into the wall for up to 5 s
+    (runs/v2/20261206_144649_1, An Empty House's left wall: 6 times in 4 min);
+  - a walk that stops moving (STUCK_S without STUCK_PX of progress) ends: the sweep counts as done, an approach is
+    given up;
   - the brain asks only when no mob is within Zones.mob_over_loot and our swing is over: fighting comes first;
   - a spot is given up after `Timing.loot_timeout_s` (knocked away, stuck) and forgotten after MEMORY_S;
   - a fight that interrupts the tail (the row already crossed) counts the sweep as done;
   - a finished sweep clears every other spot inside the stretch it covered.
 Modes (ticks log): LOOT, timings.v2.loot = wait / approach / sweep / tail. Stats: loot_spots, loot_done (sweeps),
-loot_cleared (spots covered), loot_gave_up, loot_presses, loot_waits.
+loot_cleared (spots covered), loot_gave_up, loot_presses, loot_waits, loot_stuck.
 """
 from dataclasses import dataclass
 
@@ -36,6 +40,11 @@ NEAR_DEATH = 250                # px: a death this close on our platform is ours
 WAIT_S = 1.6                    # s: a spot whose drops appear within this is waited for rather than left
 MEMORY_S = 60.0                 # s a spot is remembered: drops lie on the ground for minutes, and in a busy spot the
                                 # fights come first (sim: at 20 s, 4-7 of 14-16 spots expired before their turn)
+EDGE = 8                        # px inside a platform's open end: the row stops there (don't walk off)
+EDGE_WALL = 45                  # px inside an end that's a wall: our body stops ~40 px short of it (An Empty House:
+                                # platform 93 ends at -1209, we stood against the wall at -1169..-1174)
+STUCK_PX = 4                    # a walk that moves less than this ...
+STUCK_S = 0.45                  # ... in this long is stuck (a wall, a mob in the way)
 TAIL = (1, 2)                   # presses after stopping
 GAP = (0.12, 0.2)               # s between tail presses
 SETTLE = (0.1, 0.16)            # s after stopping before the tail
@@ -51,8 +60,9 @@ class Spot:
 
 
 class Loot:
-    def __init__(self, cfg, hz, stats, say):
-        self.cfg, self.hz, self.stats, self.say = cfg, hz, stats, say
+    def __init__(self, cfg, hz, stats, say, nav=None):
+        self.cfg, self.hz, self.stats, self.say, self.nav = cfg, hz, stats, say, nav
+        self.moved_x, self.moved_t = None, 0.0     # stuck check: where / when the walk last made progress
         self.spots: list[Spot] = []
         self.cur: Spot | None = None
         self.phase = None           # wait / approach / sweep / tail
@@ -121,7 +131,13 @@ class Loot:
         else:
             self.dir = prefer or 1
         self.a, self.b = sp - self.dir * SPREAD, sp + self.dir * SPREAD
+        p = self.nav.platforms.get(self.cur.platform) if self.nav is not None else None
+        if p is not None:                                # the row ends where the platform does (walls, edges)
+            lo = p.left + (EDGE if getattr(p, "open_left", True) else EDGE_WALL)
+            hi = p.right - (EDGE if getattr(p, "open_right", True) else EDGE_WALL)
+            self.a, self.b = min(max(self.a, lo), hi), min(max(self.b, lo), hi)
         self.phase = "approach" if self.dir * (self.a - x) > 0 else "sweep"     # outside the row: walk up to it
+        self.moved_x = None
 
     def end(self, driver=None) -> None:
         """Stop looting (a fight comes first, a pause). In the tail the row is already crossed: that's done."""
@@ -159,6 +175,18 @@ class Loot:
             return
         x = s.x if s is not None else sp.x
         over_row = abs(x - sp.x) <= SPREAD
+        if self.phase in ("approach", "sweep"):          # stuck against something: stop walking into it
+            if self.moved_x is None or abs(x - self.moved_x) >= STUCK_PX:
+                self.moved_x, self.moved_t = x, now
+            elif now - self.moved_t > STUCK_S:
+                self.stats["loot_stuck"] += 1
+                if self.phase == "approach":
+                    self.spots.remove(sp)
+                    self.phase = None
+                    self.end(driver)
+                    return
+                self.phase, self.left = "tail", int(round(self._between(*TAIL)))
+                self.next_tap = now + self._between(*SETTLE)
         walk = {"right" if self.dir > 0 else "left"}
         if self.phase == "approach":                     # up to the row; never back (one direction throughout)
             if self.dir * (self.a - x) <= 0:
