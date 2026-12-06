@@ -2,7 +2,7 @@
 
 | Path | What |
 |---|---|
-| `self_tag.npy`, `self_tag_gray.npy` | our own name tag (JenkinsJob), cropped from live frames |
+| `self_tag.npy`, `self_tag_gray.npy` | our own name tag (BigTDizzle), cropped from a live frame (re-crop it for another character) |
 | `mcw/` | MapleStory **Classic World** game data: maps and mob sprites, built from the game's client files (below) |
 
 ## `mcw/`: Classic World maps and mobs - from the game's own client files
