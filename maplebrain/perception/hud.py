@@ -162,17 +162,29 @@ def exp_points(frame) -> int | None:
     return value
 
 
-def minimap_dot(frame, box=MINIMAP_BOX):
+DOT_HSV = (np.array((23, 150, 180), np.uint8), np.array((35, 255, 255), np.uint8))
+
+
+def minimap_dot(frame, box=MINIMAP_BOX, ignore=None, prev=None):
     """Our yellow minimap marker (x, y) relative to the box's corner, or None if not exactly one round yellow dot.
-    A wider box (nav.localize: the whole canvas) keeps the same corner, so readings stay comparable."""
+    A wider box (nav.localize: the whole canvas) keeps the same corner, so readings stay comparable.
+    `ignore`: a mask (box-sized) of yellow that belongs to the map picture itself (nav.localize.scenery_yellow): An
+    Empty House's golden tree made a second 'dot' on every frame - no position, the bot stood idle for minutes
+    (runs/v2/20261206_144047_1). A blob mostly on that mask is scenery. `prev`: the last dot - when two blobs are
+    left, the one within 8 px of it is ours."""
     x0, y0, x1, y1 = box
-    m = cv2.inRange(cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2HSV),
-                    np.array((23, 150, 180), np.uint8), np.array((35, 255, 255), np.uint8))
-    n, _, st, ce = cv2.connectedComponentsWithStats(m)
+    m = cv2.inRange(cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2HSV), *DOT_HSV)
+    n, lab, st, ce = cv2.connectedComponentsWithStats(m)
     # hue >= 23 (was 20) and >= 6 px: a party member's orange dot (hue 18-19, edges 20) made a 2nd 'dot' - no
     # position for whole runs (rain1/rain2, 2026-11-02, in a party); ours is hue 26-28, 16-24 px
-    dots = [(float(ce[i][0]), float(ce[i][1])) for i in range(1, n)
-            if st[i][4] >= 6 and st[i][2] <= 8 and st[i][3] <= 8]
+    blobs = [i for i in range(1, n) if st[i][4] >= 6 and st[i][2] <= 8 and st[i][3] <= 8]
+    if ignore is not None and len(blobs) > 1 and ignore.shape == m.shape:
+        own = [i for i in blobs if (ignore[lab == i] > 0).mean() < 0.5]
+        blobs = own or blobs
+    dots = [(float(ce[i][0]), float(ce[i][1])) for i in blobs]
+    if len(dots) > 1 and prev is not None:
+        near = [d for d in dots if abs(d[0] - prev[0]) <= 8 and abs(d[1] - prev[1]) <= 8]
+        dots = near if len(near) == 1 else dots
     return dots[0] if len(dots) == 1 else None
 
 

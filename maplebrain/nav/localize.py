@@ -222,6 +222,25 @@ class MinimapLocator:
         bottom = self.origin[1] + h if self.view is None else self.view.y + self.view.h
         return (*hud.MINIMAP_BOX[:2], int(self.origin[0] + w + 2), int(bottom + 2))
 
+    def scenery_yellow(self, box) -> np.ndarray | None:
+        """A mask, `box`-sized, of the canvas' own dot-yellow pixels (a golden tree, a sun) where the canvas sits now,
+        dilated 2 px: hud.minimap_dot sets blobs on it aside. None until the canvas is found."""
+        if self.origin is None or self.lost:
+            return None
+        if getattr(self, "_yellow", None) is None:
+            y = cv2.inRange(cv2.cvtColor(self.canvas, cv2.COLOR_BGR2HSV), *hud.DOT_HSV)
+            self._yellow = cv2.dilate(y, np.ones((5, 5), np.uint8))
+        x0, y0, x1, y1 = box
+        out = np.zeros((y1 - y0, x1 - x0), np.uint8)
+        ox, oy = int(round(self.origin[0])) - x0, int(round(self.origin[1])) - y0
+        h, w = self._yellow.shape
+        sx0, sy0 = max(0, -ox), max(0, -oy)                 # the part of the canvas inside the box
+        dx0, dy0 = max(0, ox), max(0, oy)
+        cw, ch = min(w - sx0, out.shape[1] - dx0), min(h - sy0, out.shape[0] - dy0)
+        if cw > 0 and ch > 0:
+            out[dy0:dy0 + ch, dx0:dx0 + cw] = self._yellow[sy0:sy0 + ch, sx0:sx0 + cw]
+        return out
+
     def to_map(self, dot) -> tuple | None:
         """obs.dot (relative to hud.MINIMAP_BOX's corner) -> map (x, y) of our feet."""
         if dot is None or self.origin is None or self.lost:

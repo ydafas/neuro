@@ -114,7 +114,11 @@ class Perceiver:
             loc.calibrate(frame)
         if loc is not None:
             loc.follow(frame)
-        obs.dot = hud.minimap_dot(frame, loc.dot_box() if loc is not None else hud.MINIMAP_BOX)
+        box = loc.dot_box() if loc is not None else hud.MINIMAP_BOX
+        ignore = loc.scenery_yellow(box) if loc is not None else None
+        obs.dot = hud.minimap_dot(frame, box, ignore=ignore, prev=getattr(self, "last_dot", None))
+        if obs.dot is not None:
+            self.last_dot = obs.dot
         w = loc.where(obs.dot) if loc is not None else None
         if w is not None:
             obs.map_pos, obs.platform, obs.rope = (round(w.x, 1), round(w.y, 1)), w.platform, w.rope
