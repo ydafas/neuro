@@ -47,6 +47,7 @@ def hunt_v2(rig, rec, t0: float, until) -> str:
             + [f"buff {b.get('name') or b['key']} {b['key']} every ~{b['secs']:.0f}s" for b in c.buffs]))
     driver = KeyDriver(kb.send, kb.focused, hz, cfg.humanize).start()
     status, start, frames_n = "ok", time.perf_counter(), 0
+    last_pos, last_warn = 0.0, -99.0
     speed = []                                   # (tick ms, perceiver parts) per tick: the speed line at the end
     try:
         while (reason := until()) is None:
@@ -65,6 +66,13 @@ def hunt_v2(rig, rec, t0: float, until) -> str:
                 if line := exp.update(t, obs.exp_points):
                     say(line)
                 s = me.update(t, obs.me_map, obs.map_pos, driver.want)
+                if obs.map_pos is not None:
+                    last_pos = t
+                elif t - last_pos > 5.0 and t - last_warn > 30.0:      # standing idle: say why
+                    last_warn = t
+                    why = ("our dot isn't found on the minimap (covered, closed, or two yellow dots)"
+                           if obs.dot is None else "the minimap picture isn't matched")
+                    say(f"no map position for 5 s: {why} - the bot waits; potions still work")
                 if obs.lie_detector:
                     driver.release_all()
                     say("LIE DETECTOR on screen -> keys released, siren until its window is gone")
