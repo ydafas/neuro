@@ -21,7 +21,7 @@ The decision each tick, in order (step):
     a beat / break going on, or one starting now (never mid-fight, never in the air) -> BREAK: no keys
     target on our platform, or the one we're engaged on and still in keep reach  -> LOCAL: weapon + footwork
     our swing still going (its mob died / moved off)                            -> LOCAL: stand, weapon only
-    (--loot; no mob within Zones.mob_over_loot, mid-sweep: within contact + 25)  -> LOOT: sweep the drops' row
+    (--loot; no mob within Zones.mob_over_loot; once looting: contact + 25)     -> LOOT: one walk through the drops
              drops of our kills on our platform, nearer than the target (_loot_limit); drops due within 1.6 s: wait
     (--loot) the target on our platform, farther out                            -> LOCAL
     target elsewhere                                                            -> TRAVEL; press the attack only while
@@ -124,8 +124,8 @@ class BrainV2:
             tg.pick(sc)
         x = tg.current(sc)
         fighting = x is not None and self.weapon.engaged == x.id and sc.in_reach(x, keep=True)
-        z = self.cfg.zones                               # mid-sweep (~1 s) only a mob about to touch us stops it
-        near = z.contact + 25 if self.loot.phase in ("sweep", "tail") else z.mob_over_loot
+        z = self.cfg.zones                               # a loot walk under way: only a mob about to touch us stops it
+        near = z.contact + 25 if self.loot.active() else z.mob_over_loot   # (no flip-flop at the 140 px line)
         close = x is not None and (fighting or (x.here and abs(x.dx) <= near))
         if close or (x is not None and x.here and not self.loot.on):    # fight it from here (engaged: wherever)
             self.trips.end(driver)
@@ -138,7 +138,8 @@ class BrainV2:
             self.mode = "LOCAL"
             driver.hold(set())
             self.weapon.step(sc, obs, driver, target=x.id if x is not None else None)
-        elif self.loot.wants(now, s, self._loot_limit(x)):
+        elif self.loot.wants(now, s, self._loot_limit(x), prefer=((x.dx > 0) - (x.dx < 0)) if x is not None
+                             else self.face.dir):
             self.trips.end(driver)                       # our kills' drops on this platform: walk over them first
             self.mode = "LOOT"                           # (a mob within mob_over_loot is fought first, above)
             self.loot.step(now, s, driver)

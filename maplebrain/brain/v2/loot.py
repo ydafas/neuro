@@ -5,12 +5,15 @@ each death was (the track's map x and platform). In Classic World you only see y
 next to us counts even when the ledger couldn't credit the last hit to us (NEAR_DEATH).
 
 THE SWEEP (live, runs/v2/20261206_140613_1: pressing Z where we stood picked up only what lay under us; the rest of
-a kill's row stayed on the ground): once the death animation is over (`Timing.drop_delay_s`),
-    approach  walk to the near end of the row (spot - SPREAD on our side; from inside the row: its nearer end),
-              pressing pickup whenever we're over the row
-    sweep     walk across to the far end (spot + SPREAD), pressing pickup at every chance (the game picks up one
-              item per press, whatever lies under us then); the walk key comes up SLIDE px early (we slide on)
-    tail      stand, a short burst more (the slide carried us over the last items)
+a kill's row stayed on the ground): once the death animation is over (`Timing.drop_delay_s`), ONE walk in ONE
+direction through the row, like a player (runs/v2/20261206_142455_1: backing up to the row's near end first, then
+turning to sweep, was most of the bot's back-and-forth: 'turns, walks a step, walks back' - the user):
+    direction  toward the spot (the drops lie ahead: we killed the mob in front of us); standing on the spot
+               (within ON_SPOT px), toward the next target (or the way we face): no turn after the sweep
+    approach   walk toward the row (outside it), pressing pickup once over it
+    sweep      on through to the row's far end (spot + SPREAD), pressing pickup at every chance (the game picks up
+               one item per press, whatever lies under us then); the walk key comes up SLIDE px early (we slide on)
+    tail       stand, a short burst more (the slide carried us over the last items)
 Drops not on the ground yet (the death animation, ~1 s) are WAITED for when the alternative is leaving: the bot
 left the platform for the next target 0.5 s before its kill's drops appeared (same run, 26.3 s).
 
@@ -28,6 +31,7 @@ from dataclasses import dataclass
 SPREAD = 65                     # px each side of the death spot a kill's drops can lie (a row of 2-5 items, ~25 px
                                 # apart, alternating sides; Zones.loot_spread 55 + margin)
 SLIDE = 18                      # px we slide on after the walk key comes up at walking speed (live: 16-48 px)
+ON_SPOT = 20                    # px: standing this close to the spot, the sweep goes the way we want to go next
 NEAR_DEATH = 250                # px: a death this close on our platform is ours even if the ledger didn't credit it
 WAIT_S = 1.6                    # s: a spot whose drops appear within this is waited for rather than left
 MEMORY_S = 60.0                 # s a spot is remembered: drops lie on the ground for minutes, and in a busy spot the
@@ -83,8 +87,9 @@ class Loot:
     def active(self) -> bool:
         return self.cur is not None
 
-    def wants(self, now, s, limit: float) -> bool:
-        """Should LOOT drive this tick? `limit` = how far (px) a spot may be."""
+    def wants(self, now, s, limit: float, prefer: int = 0) -> bool:
+        """Should LOOT drive this tick? `limit` = how far (px) a spot may be; `prefer` = the way we'd go next (+1 right,
+        -1 left: toward the target, else the way we face), used when we stand right on the spot."""
         if not self.on:
             return False
         self.spots = [p for p in self.spots if p.until > now]
@@ -104,16 +109,19 @@ class Loot:
                 return True
             return False
         self.cur = min(ready, key=lambda p: abs(p.x - s.x))
-        self._plan(s.x)
+        self._plan(s.x, prefer)
         self.since = now
         return True
 
-    def _plan(self, x):
-        """The row's ends: approach the end on our side (from inside the row: the nearer one), sweep to the other."""
+    def _plan(self, x, prefer=0):
+        """One direction through the row: toward the spot; on the spot, the way we go next. Ends at the far end."""
         sp = self.cur.x
-        self.dir = 1 if x <= sp else -1                  # sweep toward the spot's far side from where we are
+        if abs(sp - x) > ON_SPOT:
+            self.dir = 1 if sp > x else -1
+        else:
+            self.dir = prefer or 1
         self.a, self.b = sp - self.dir * SPREAD, sp + self.dir * SPREAD
-        self.phase = "approach" if abs(self.a - x) > SLIDE else "sweep"
+        self.phase = "approach" if self.dir * (self.a - x) > 0 else "sweep"     # outside the row: walk up to it
 
     def end(self, driver=None) -> None:
         """Stop looting (a fight comes first, a pause). In the tail the row is already crossed: that's done."""
@@ -151,12 +159,12 @@ class Loot:
             return
         x = s.x if s is not None else sp.x
         over_row = abs(x - sp.x) <= SPREAD
-        if self.phase == "approach":                     # to the row's near end (we may be past it: go back)
-            to_a = self.a - x
-            if abs(to_a) <= SLIDE:
+        walk = {"right" if self.dir > 0 else "left"}
+        if self.phase == "approach":                     # up to the row; never back (one direction throughout)
+            if self.dir * (self.a - x) <= 0:
                 self.phase = "sweep"
             else:
-                driver.hold({"right" if to_a > 0 else "left"})
+                driver.hold(walk)
                 if over_row:
                     self._press(driver)
                 return
@@ -167,7 +175,7 @@ class Loot:
                 self.phase, self.left = "tail", int(round(self._between(*TAIL)))
                 self.next_tap = now + self._between(*SETTLE)
             else:
-                driver.hold({"right" if self.dir > 0 else "left"})
+                driver.hold(walk)
             return
         driver.hold(set())                               # tail: stand and press
         if self.left > 0 and now >= self.next_tap and driver.tap(self.cfg.keys.pickup, TAP_S):

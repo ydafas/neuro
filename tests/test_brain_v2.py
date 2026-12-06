@@ -567,9 +567,11 @@ def test_hunt_in_the_sim_kills_and_moves_between_platforms(line1, seed):
 
 @pytest.mark.parametrize("seed", [1, 2])
 def test_hunt_with_loot_walks_over_kill_spots_and_still_kills(line1, seed):
-    br, _, mobs = _hunt(line1, 90.0, seed, loot=True)
+    br, flips, mobs = _hunt(line1, 90.0, seed, loot=True)
     st = br.stats
     assert st["kills"] >= 7, dict(st)                 # sweeping each row costs time; fighting still comes first
+    pendulums = sum(1 for i in range(len(flips) - 2) if flips[i + 2] - flips[i] <= 2.5)
+    assert pendulums <= 1, (pendulums, flips)         # one walk through the drops (the user: 'turns, a step, back')
     assert st["loot_cleared"] >= 0.5 * st["loot_spots"], dict(st)
     assert st["loot_cleared"] + len(br.loot.spots) >= 0.85 * st["loot_spots"], dict(st)   # the rest still queued
     assert st["loot_presses"] >= 4 * st["loot_done"], dict(st)       # pressing all along the row

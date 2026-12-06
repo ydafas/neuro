@@ -72,21 +72,38 @@ def test_sweeps_the_whole_row_from_its_near_end_to_its_far_end():
     assert d.taps.count("z") >= 8
 
 
-def test_from_inside_the_row_it_backs_up_to_the_near_end_first():
-    lt, d = _loot(), FakeDriver()
-    lt.died(0.0, _kill(205), _me(200))
-    assert lt.wants(2.0, _me(200), 120)
-    assert lt.dir == 1 and lt.a == 205 - 65 and lt.phase == "approach"   # back to 140, then across to 270
-    x, now = 200.0, 2.0
-    lowest = x
-    for _ in range(300):
+def _run(lt, d, x, now, limit=300):
+    """Steps a loot walk with a simple walker (125 px/s); returns (end x, every held walk direction in order)."""
+    dirs = []
+    for _ in range(limit):
         if not lt.active():
             break
         lt.step(now, _me(x), d)
-        x += 125.0 * 0.05 * (("right" in d.held) - ("left" in d.held))
-        lowest = min(lowest, x)
+        w = ("right" in d.held) - ("left" in d.held)
+        if w and (not dirs or dirs[-1] != w):
+            dirs.append(w)
+        x += 125.0 * 0.05 * w
         now += 0.05
-    assert lowest <= 140 + 20 and x >= 270 - 20 and lt.stats["loot_done"] == 1
+    return x, dirs
+
+
+def test_one_direction_through_the_row_never_backs_up():
+    for start, spot in ((340, 400), (300, 400), (460, 400), (395, 400)):
+        lt, d = _loot(), FakeDriver()
+        lt.died(0.0, _kill(spot), _me(start))
+        assert lt.wants(2.0, _me(start), 300, prefer=1)
+        x, dirs = _run(lt, d, float(start), 2.0)
+        assert len(dirs) == 1, (start, dirs)                        # no turn, no step back
+        assert lt.stats["loot_done"] == 1 and d.taps.count("z") >= 5
+
+
+def test_standing_on_the_spot_it_sweeps_toward_where_it_goes_next():
+    for prefer in (1, -1):
+        lt, d = _loot(), FakeDriver()
+        lt.died(0.0, _kill(205), _me(200))
+        assert lt.wants(2.0, _me(200), 120, prefer=prefer)
+        x, dirs = _run(lt, d, 200.0, 2.0)
+        assert dirs == [prefer] and abs(x - (205 + prefer * 65)) <= 25
 
 
 def test_uncredited_death_counts_only_right_next_to_us():
