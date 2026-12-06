@@ -1,4 +1,4 @@
-"""The game's Lie Detector (an anti-bot test): seen by the title of its windows (two kinds known, see NAMES).
+"""The game's Lie Detector (an anti-bot test): seen by the title of its windows (four kinds known, see NAMES).
 
 pkg_potions1: 52.4 s an announcement panel (bottom right, "5 sec until the Lie Detector mini-game starts"), then the
 mini-game window (centre, "find the ... and click its number"). Both carry the same small gold title. Matched on
@@ -21,7 +21,14 @@ NAMES = ("lie_detector_panel.npy", "lie_detector_game.npy",
          # a third kind (the user's screenshot, 2026-11-02 14:07, Rain-Forest): no window, a translucent blue box in
          # the centre with white "Question in 10 seconds" / "Answer within 10 seconds" (a quiz). Template = the words
          # "Question in" only (the number counts down). Screenshot 1.00; best on 11,833 frames of other runs 0.52.
-         "lie_detector_question.npy")
+         "lie_detector_question.npy",
+         # a fourth kind (runs/v2/20261206_153816_1, BigTDizzle, An Empty House; the bot hunted on through it for 47 s
+         # and the account was sent to the Truth Booth): a WHITE title bar with dark "LIE DETECTOR" - on the "LIE
+         # DETECTOR GUIDE" panel (bottom right, "8 sec until the Lie Detector mini-game starts ... find the beautiful
+         # Violetta") at 788 s and on the quiz window (centre, four spotlit figures, buttons 1-4) from ~795 s. Dark text
+         # on white: none of the light-on-dark title templates reached 0.67. Guide and quiz 1.00; best on 99 frames
+         # of 6 other runs 0.56.
+         "lie_detector_white_title.npy")
 
 
 class LieDetector:
